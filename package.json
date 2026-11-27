@@ -1,0 +1,24 @@
+{
+  "name": "coffee-shop-backend",
+  "version": "1.0.0",
+  "description": "Backend cho Coffee Shop Management System (API v1 theo coffee-shop-openapi.yaml)",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "seed": "node src/db/seed.js",
+    "reset": "node src/db/seed.js --reset",
+    "backup": "node scripts/backup.js",
+    "owner:reset": "node scripts/reset-owner.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^12.11.1",
+    "express": "^4.21.2",
+    "multer": "^2.0.1",
+    "zod": "^4.6.7"
+  }
+}
