@@ -40,6 +40,7 @@ Dữ liệu mẫu khớp với FE demo: 26 nguyên liệu (có lô sắp hết h
 ## Cấu trúc
 
 
+
 ```
 src/
   server.js          khởi động, tự seed, tác vụ định kỳ (tự hủy order quá hạn, đánh dấu vắng, backup)
