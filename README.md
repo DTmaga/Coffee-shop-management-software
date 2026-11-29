@@ -1,2 +1,60 @@
-# Coffee-shop-management-sofware
-Modern Coffee Shop Management Platform integrating interactive floor plans, automated stock management, and real-time revenue reporting.
+# Coffee Shop Management System – Backend
+
+Backend cho đồ án quản lý quán cà phê (Owner / Staff / Barista), bám theo **`openapi.yaml`** (API v1, đủ 96 operation) và tài liệu đặc tả `Coffee_Shop_Management_System.docx`.
+
+- **Stack:** Node.js ≥ 20 · Express 4 · SQLite (better-sqlite3) · zod (validate) · bcryptjs
+- **Base URL:** `http://localhost:8080/api/v1` · Frontend demo được phục vụ luôn tại `http://localhost:8080/`
+- **Test:** 20 test tích hợp end-to-end (`npm test`), đã đối chiếu response với schema OpenAPI
+
+## Chạy nhanh
+
+```bash
+cd coffee-shop-backend
+npm install
+npm start            # lần đầu tự tạo data/coffee.db và nạp dữ liệu mẫu
+```
+
+| Lệnh | Tác dụng |
+|---|---|
+| `npm start` / `npm run dev` | Chạy server (dev: tự khởi động lại khi sửa code) |
+| `npm test` | Chạy test tích hợp (DB trong bộ nhớ, không đụng dữ liệu thật) |
+| `npm run reset` | Xóa DB và nạp lại dữ liệu mẫu |
+| `npm run backup` | Sao lưu DB ngay (server cũng tự sao lưu mỗi ngày vào `backups/`, giữ 14 bản) |
+| `npm run owner:reset -- 0900000001` | Khôi phục tài khoản Owner (kênh ngoài hệ thống, chạy trên máy chủ) |
+
+Biến môi trường (tùy chọn, xem `.env.example`): `PORT`, `DB_FILE`, `UPLOAD_DIR`, `BACKUP_DIR`, `BACKUP_KEEP`, `FRONTEND_DIR`, `CORS_ORIGIN`, `DISABLE_SCHEDULERS`.
+
+### Tài khoản mẫu
+
+| Vai trò | SĐT | Mật khẩu | Lương |
+|---|---|---|---|
+| Owner | 0900000001 | owner123 | – |
+| Staff | 0900000002 | staff123 | 25.000đ/giờ |
+| Barista | 0900000003 | barista123 | 7.000.000đ/tháng |
+| Staff + Barista | 0900000004 | both1234 | 27.000đ/giờ |
+
+Dữ liệu mẫu khớp với FE demo: 26 nguyên liệu (có lô sắp hết hạn), 18 món (size M/L), 7 topping, lý do chọn nhanh cho mọi loại, ca làm 7 ngày tới (07:00–15:00, 15:00–22:00), chi phí tháng. *Syrup dâu* chỉ còn 20 ml để thấy ngay Sold out tự động.
+
+**Thiết bị quầy (dev):** đã có sẵn một thiết bị active, gửi header `X-Device-Token: dev-counter-device-token` để check-in/out. Môi trường thật: Owner gọi `POST /devices` → lấy mã → máy quầy gọi `POST /devices/activate`.
+
+## Cấu trúc
+
+
+
+```
+src/
+  server.js          khởi động, tự seed, tác vụ định kỳ (tự hủy order quá hạn, đánh dấu vắng, backup)
+  app.js             Express app, CORS, định dạng lỗi chung, phục vụ FE + /uploads
+  config.js
+  db/schema.sql      toàn bộ 31 bảng, trigger chặn sửa/xóa audit_logs
+  db/seed.js         dữ liệu mẫu
+  lib/               auth (token, phân quyền theo position), time (UTC+7), validate, audit, events (SSE)
+  services/          nghiệp vụ lõi: inventory (FEFO, giữ chỗ, Sold out), orders, menu, payroll, reports
+  routes/            auth · admin (users, devices, settings, reasons, option-groups) · menu · orders
+                     inventory · hr (shifts, attendance, me, payroll) · reports (expenses, dashboard, audit, SSE)
+scripts/             backup.js, reset-owner.js
+test/api.test.js     test tích hợp
+openapi.yaml         bản sao hợp đồng API (test dùng để kiểm đủ route)
+```
+
+

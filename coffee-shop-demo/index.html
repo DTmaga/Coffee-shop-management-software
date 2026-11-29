@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coffee Shop Management – Demo</title>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ============ ĐĂNG NHẬP ============ -->
+<main id="screen-login" class="login">
+  <div class="lc">
+    <div class="lh">
+      <div class="lh-title">Coffee Shop</div>
+      <div class="lh-sub">Hệ thống quản lý nội bộ</div>
+    </div>
+    <div class="lb">
+      <div>Vui lòng đăng nhập để tiếp tục.</div>
+      <div class="field">
+        <label for="ph"><b>Số điện thoại</b></label>
+        <input id="ph" type="tel" placeholder="Nhập số điện thoại">
+      </div>
+      <div class="field">
+        <label for="pw"><b>Mật khẩu</b></label>
+        <input id="pw" type="password" placeholder="Nhập mật khẩu">
+      </div>
+      <label class="chk"><input id="ph-me" type="checkbox"> Đăng nhập xem cá nhân (chấm công &amp; lương, dùng được trên điện thoại)</label>
+      <div id="login-err" class="err hide">Sai số điện thoại hoặc mật khẩu.</div>
+      <button class="btn btn-login" data-action="login">Đăng nhập</button>
+      <div class="lbl demo">
+        Tài khoản demo:<br>
+        Owner: 0900000001 / owner123<br>
+        Nhân viên: 0900000002 / staff123<br>
+        Barista: 0900000003 / barista123
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ============ OWNER ============ -->
+<div id="screen-owner" class="app" hidden>
+  <aside class="side">
+    <div class="logo">Coffee Shop · Owner</div>
+    <button class="nav" data-action="go" data-value="dash">Dashboard</button>
+    <button class="nav" data-action="go" data-value="menu">Menu &amp; Recipe</button>
+    <button class="nav" data-action="go" data-value="orders">Đơn hàng</button>
+    <button class="nav" data-action="go" data-value="inv">Kho nguyên liệu</button>
+    <button class="nav" data-action="go" data-value="reqs">Yêu cầu nhập</button>
+    <button class="nav" data-action="go" data-value="staff">Nhân viên</button>
+    <button class="nav" data-action="go" data-value="shift">Ca làm</button>
+    <button class="nav" data-action="go" data-value="cost">Chi phí</button>
+    <button class="nav" data-action="go" data-value="att">Chấm công</button>
+    <button class="nav" data-action="go" data-value="pay">Lương</button>
+    <button class="nav" data-action="go" data-value="log">Audit log</button>
+    <button class="nav nav-out" data-action="logout">Đăng xuất</button>
+  </aside>
+
+  <div class="main">
+    <!-- Dashboard -->
+    <section data-view="dash" class="view">
+      <div class="top">
+        <div><h1>Dashboard</h1><div class="lbl" id="d-date"></div></div>
+        <div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div>
+      </div>
+      <div class="g4">
+        <div class="card"><div class="lbl">Doanh thu TB / ngày (tháng này)</div><div class="num" id="d-avgrev"></div><div class="lbl" id="d-avgrev-s"></div></div>
+        <div class="card"><div class="lbl">Lợi nhuận gộp TB / ngày</div><div class="num" id="d-avgprofit"></div><div class="lbl" id="d-avgprofit-s">Doanh thu − giá vốn nguyên liệu</div></div>
+        <div class="card"><div class="lbl">Net Profit tháng này</div><div class="num" id="d-reqn"></div><div class="lbl" id="d-reqn-s">Gross − chi phí − hao hụt (chưa gồm lương)</div></div>
+        <div class="card"><div class="lbl">Ca thiếu check-out</div><div class="num" id="d-miss"></div><div class="lbl" id="d-miss-s">Ca chưa check-out của các ngày trước</div></div>
+      </div>
+      <div class="g2e">
+        <div class="card"><h2>Báo cáo cuối ngày</h2><div id="d-eod"></div><div id="d-eod-empty" class="lbl"></div></div>
+        <div class="card"><h2>Món bán chạy trong tháng</h2><div id="d-top"></div><div id="d-top-empty" class="lbl">Chưa có món nào được bán.</div></div>
+      </div>
+      <div class="g2e">
+        <div class="card"><h2>Tình trạng tồn kho</h2><div id="d-stockst"></div><div id="d-stockst-empty" class="lbl"></div></div>
+        <div class="card"><h2>Lô sắp hết hạn</h2><div id="d-exp"></div><div id="d-exp-empty" class="lbl">Chưa có dữ liệu lô / hạn sử dụng (cần làm chức năng nhập lô).</div></div>
+      </div>
+      <div class="g2e">
+        <div class="card"><h2>Yêu cầu nhập hàng đang chờ xử lý</h2><div id="d-reqs"></div><div id="d-reqs-empty" class="lbl">Không có yêu cầu.</div></div>
+        <div class="card"><h2>Nhân sự &amp; chấm công hôm nay</h2><div id="d-hr"></div><div id="d-hr-empty" class="lbl">Chưa ai check-in hôm nay.</div></div>
+      </div>
+    </section>
+
+    <!-- Kho nguyên liệu -->
+    <section data-view="inv" class="view">
+      <div class="top">
+        <h1>Kho nguyên liệu</h1>
+        <div class="userbox">
+          <div class="avatar" data-user-initial></div>
+          <div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div>
+        </div>
+      </div>
+      <div class="g2">
+        <div class="card">
+          <h2>Tồn kho hiện tại</h2>
+          <table>
+            <thead><tr><th>Nguyên liệu</th><th>Tồn</th><th>Cảnh báo</th><th>Giá vốn</th><th>Trạng thái</th><th></th></tr></thead>
+            <tbody id="inv-body"></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h2>Nhập hàng</h2>
+          <div class="stack">
+            <select id="ni"></select>
+            <input id="nq" type="number" min="1" placeholder="Số lượng nhập">
+            <button class="btn" data-action="stockin">Nhập kho</button>
+          </div>
+          <h2 class="h2-sep">Yêu cầu từ Barista</h2>
+          <div id="req-list"></div>
+          <div id="req-empty" class="lbl">Không có yêu cầu.</div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Lịch sử nhập / xuất</h2>
+        <div id="inv-moves"></div>
+        <div id="inv-moves-empty" class="lbl">Chưa có.</div>
+      </div>
+    </section>
+
+    <section data-view="log" class="view">
+      <div class="top"><h1>Audit log</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div>
+      <div class="card"><div id="log-list"></div><div id="log-empty" class="lbl">Chưa có.</div></div>
+    </section>
+    <section data-view="cost" class="view"><div class="top"><h1>Chi phí</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div>
+      <div class="card"><h2>Nhập chi phí</h2><div class="stack">
+        <input id="cx-name" type="text" placeholder="Tên khoản (mặt bằng, điện, nước, sửa chữa...)">
+        <input id="cx-amt" type="number" min="0" placeholder="Số tiền (VND)">
+        <select id="cx-type"><option>Cố định hằng tháng</option><option>Phát sinh khác</option></select>
+        <button class="btn" data-action="addexp">Lưu khoản chi</button></div></div>
+      <div class="card"><h2>Chi phí tháng này</h2><div id="cost-list"></div><div id="cost-empty" class="lbl">Chưa có. Mặt bằng mặc định 0đ.</div></div>
+    </section>
+    <section data-view="att" class="view"><div class="top"><h1>Chấm công</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div>
+      <div class="card"><div id="att-list"></div><div id="att-empty" class="lbl">Chưa có chấm công.</div></div>
+    </section>
+<section data-view="menu" class="view"><div class="top"><h1>Menu &amp; Recipe</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div><div id="x-menu"></div></section>
+<section data-view="orders" class="view"><div class="top"><h1>Đơn hàng</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div><div id="x-orders"></div></section>
+<section data-view="reqs" class="view"><div class="top"><h1>Yêu cầu nhập</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div><div id="x-reqs"></div></section>
+<section data-view="staff" class="view"><div class="top"><h1>Nhân viên</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div><div id="x-staff"></div></section>
+<section data-view="shift" class="view"><div class="top"><h1>Ca làm</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div><div id="x-shift"></div></section>
+<section data-view="pay" class="view"><div class="top"><h1>Lương</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div><div id="x-pay"></div></section>
+    <!-- Các màn chưa có -->
+    <section data-view="stub" class="view">
+      <div class="top">
+        <h1 id="stub-title"></h1>
+        <div class="userbox">
+          <div class="avatar" data-user-initial></div>
+          <div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div>
+        </div>
+      </div>
+      <div class="card"><div class="lbl">Màn hình này chưa có trong bản demo.</div></div>
+    </section>
+  </div>
+</div>
+
+<!-- ============ NHÂN VIÊN (thu ngân – màn hình khách cùng xem) ============ -->
+<div id="screen-staff" class="app app-staff" hidden>
+  <header class="sbar">
+    <button class="hb" aria-label="Mở menu" data-action="drawer">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#2A1F1A" stroke-width="2" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
+    </button>
+    <b class="sbar-title">Chọn món</b>
+    <div class="userbox userbox-right">
+      <div class="userinfo">
+        <div class="uname" data-user-name></div>
+        <div class="urole"><span data-user-role></span> · <button class="pill checkin" data-action="checkin"></button></div>
+      </div>
+      <div class="avatar" data-user-initial></div>
+    </div>
+  </header>
+
+  <nav class="drawer" hidden>
+    <button data-action="go" data-value="pos">Chọn món</button>
+    <button data-action="logout">Đăng xuất</button>
+  </nav>
+
+  <section id="pos-main" class="view pos-wrap">
+    <div class="pos-left">
+      <div class="pills">
+        <button class="pill" data-action="cat" data-value="Cà phê">Cà phê</button>
+        <button class="pill" data-action="cat" data-value="Cacao">Cacao</button>
+        <button class="pill" data-action="cat" data-value="Trà sữa">Trà sữa</button>
+        <button class="pill" data-action="cat" data-value="Trà trái cây">Trà trái cây</button>
+        <button class="pill" data-action="cat" data-value="Matcha">Matcha</button>
+        
+      </div>
+      <div id="menu-grid" class="menu-grid"></div>
+    </div>
+
+    <div class="card cart">
+      <h2>Đơn hàng</h2>
+      <input id="cust" type="text" placeholder="Tên khách (ghi trên ly)">
+      <div id="cart-list"></div>
+      <div id="cart-empty" class="lbl">Chưa chọn món.</div>
+      <div class="row total-row"><b>Tổng</b><b id="cart-total"></b></div>
+      <div class="lbl">Thanh toán chỉ bằng QR – Staff xác nhận sau khi khách chuyển.</div>
+      <button class="btn btn-submit" data-action="submit">Tạo order (chưa thanh toán)</button>
+      <button class="btn l" data-action="clear">Xóa giỏ</button>
+    </div>
+  </section>
+  <section id="pos-pay" class="view barista-wrap" hidden>
+    <div class="card paybox">
+      <h2 id="pay-title"></h2>
+      <div id="pay-lines" class="paylines"></div>
+      <div class="row total-row"><b>Tổng thanh toán</b><b id="pay-total"></b></div>
+      <div id="pay-methods" class="pills"></div>
+      <div id="pay-qr" class="qr"></div>
+      <div class="lbl" id="pay-note">Mã QR demo (giả). Khách quét bằng app ngân hàng, Staff đối chiếu tiền đã về rồi xác nhận.</div>
+      <div class="lbl" id="pay-timer"></div>
+      <button class="btn" data-action="confirmpay">Giả lập: khách đã quét &amp; thanh toán thành công</button>
+      <button class="btn l" id="pay-cancel" data-action="cancel">Hủy order</button>
+      <button class="btn l" data-action="closepay">Quay lại (giữ order chưa thanh toán)</button>
+    </div>
+  </section>
+  <section id="pos-queue" class="view barista-wrap"><div class="queue-wrap">
+    <div class="col" data-status="unpaid" data-btn="Mở mã QR thanh toán" data-cancel="1"><b>Chưa thanh toán (<span class="count">0</span>)</b><div class="col-list"></div></div>
+    <div class="col" data-status="paid" data-btn="" data-cancel="1"><b>Đã thanh toán – chờ Barista (<span class="count">0</span>)</b><div class="col-list"></div></div>
+    <div class="col" data-status="ready" data-btn="Gọi tên &amp; giao món"><b>Sẵn sàng giao (<span class="count">0</span>)</b><div class="col-list"></div></div>
+  </div>
+  </section>
+</div>
+
+<!-- ============ BARISTA ============ -->
+<div id="screen-barista" class="app app-staff" hidden>
+  <header class="sbar">
+    <button class="hb" aria-label="Mở menu" data-action="drawer">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#2A1F1A" stroke-width="2" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
+    </button>
+    <b class="sbar-title">Xử lý order</b>
+    <div class="userbox userbox-right">
+      <div class="userinfo">
+        <div class="uname" data-user-name></div>
+        <div class="urole"><span data-user-role></span> · <button class="pill checkin" data-action="checkin"></button></div>
+      </div>
+      <div class="avatar" data-user-initial></div>
+    </div>
+  </header>
+
+  <nav class="drawer" hidden>
+    <button data-action="go" data-value="queue">Xử lý đơn</button>
+    <button data-action="go" data-value="stock">Xem kho</button>
+    <button data-action="logout">Đăng xuất</button>
+  </nav>
+
+  <section data-view="queue" class="view barista-wrap">
+    <div class="queue-wrap">
+      <div class="col" data-status="paid" data-btn="Nhận order">
+        <b>Mới (<span class="count">0</span>)</b><div class="col-list"></div>
+      </div>
+      <div class="col" data-status="making" data-btn="Xong (Sẵn sàng)">
+        <b>Đang pha (<span class="count">0</span>)</b><div class="col-list"></div>
+      </div>
+      <div class="col" data-status="ready" data-btn="">
+        <b>Sẵn sàng – chờ Staff giao (<span class="count">0</span>)</b><div class="col-list"></div>
+      </div>
+    </div>
+  </section>
+  <section data-view="stock" class="view barista-wrap">
+    <div class="card"><h2>Yêu cầu nhập của tôi</h2><div id="my-reqs" class="stock-list"></div></div>
+    <div class="card"><h2>Menu – Sold out thủ công</h2><div class="sold-list"></div></div>
+    <div class="card">
+      <h2>Nguyên liệu còn lại</h2>
+      <div class="stock-tags">
+        <div id="stock-tags" class="stock-list"></div>
+        <button class="btn l" data-action="waste">Báo hỏng</button>
+        <button class="btn l btn-req" data-action="req">Báo Owner cần nhập</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div id="screen-me" class="app app-staff" hidden>
+  <header class="sbar"><b class="sbar-title">Chấm công &amp; lương của tôi</b>
+    <div class="userbox userbox-right"><div class="userinfo"><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div><div class="avatar" data-user-initial></div></div>
+    <button class="btn l" data-action="logout">Đăng xuất</button></header>
+  <section class="view barista-wrap"><div id="x-me"></div></section>
+</div>
+
+<!-- ============ HỘP THOẠI ============ -->
+<dialog id="dlg-req" class="dlg">
+  <form method="dialog">
+    <h2>Yêu cầu nhập hàng</h2>
+    <label for="req-item" class="lbl">Nguyên liệu cần nhập</label>
+    <select id="req-item"></select>
+    <label for="req-reason" class="lbl">Lý do</label>
+    <select id="req-reason"></select>
+    <div class="dlg-actions">
+      <button class="btn l" value="cancel" formnovalidate>Hủy</button>
+      <button class="btn" value="ok">Gửi yêu cầu</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-waste" class="dlg"><form method="dialog"><h2>Báo hỏng (hao hụt)</h2>
+  <label for="w-item" class="lbl">Món bị hỏng (size M, không topping)</label><select id="w-item"></select>
+  <label for="w-qty" class="lbl">Số lượng</label><input id="w-qty" type="number" min="1" value="1">
+  <label for="w-reason" class="lbl">Lý do</label><select id="w-reason"></select>
+  <div class="lbl">Chỉ lý do "Lỗi pha chế" mới trừ lương Barista.</div>
+  <div class="dlg-actions"><button class="btn l" value="cancel" formnovalidate>Hủy</button><button class="btn" value="ok">Ghi hao hụt</button></div></form></dialog>
+<dialog id="dlg-sold" class="dlg"><form method="dialog"><h2>Đặt Sold out thủ công</h2>
+  <div class="lbl">Món: <b id="sold-name"></b></div>
+  <label for="sold-reason" class="lbl">Lý do</label><select id="sold-reason"></select>
+  <div class="dlg-actions"><button class="btn l" value="cancel" formnovalidate>Hủy</button><button class="btn" value="ok">Đặt Sold out</button></div></form></dialog>
+
+<dialog id="dlg-cancel" class="dlg"><form method="dialog"><h2>Hủy order</h2>
+  <label for="cancel-reason" class="lbl">Lý do (chọn nhanh)</label>
+  <select id="cancel-reason"><option>Khách đổi ý</option><option>Nhập nhầm món</option><option>Hết nguyên liệu</option></select>
+  <div class="lbl">Order đã thanh toán: hoàn đủ tiền QR thủ công, hệ thống chỉ ghi nhận.</div>
+  <div class="dlg-actions"><button class="btn l" value="cancel" formnovalidate>Đóng</button><button class="btn" value="ok">Xác nhận hủy</button></div></form></dialog>
+<dialog id="dlg-opt" class="dlg"><form method="dialog"><h2 id="opt-name"></h2>
+  <label for="opt-size" class="lbl">Size</label><select id="opt-size"></select>
+  <div class="lbl">Topping / extra</div><div id="opt-tops" class="stack"></div>
+  <label for="opt-sugar" class="lbl">Mức đường</label><select id="opt-sugar"></select>
+  <label for="opt-ice" class="lbl">Mức đá</label><select id="opt-ice"></select>
+  <input id="opt-note" type="text" placeholder="Ghi chú cho Barista">
+  <div class="dlg-actions"><button class="btn l" value="cancel" formnovalidate>Hủy</button><button class="btn" value="ok">Thêm vào đơn</button></div></form></dialog>
+<dialog id="dlg-adj" class="dlg">
+  <form method="dialog">
+    <h2>Điều chỉnh tồn kho</h2>
+    <label for="adj-qty" class="lbl">Tồn kho mới của <b id="adj-name"></b> (<span id="adj-unit"></span>)</label>
+    <input id="adj-qty" type="number" min="0" required>
+    <div class="dlg-actions">
+      <button class="btn l" value="cancel" formnovalidate>Hủy</button>
+      <button class="btn" value="ok">Lưu</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast hide">Đã gửi yêu cầu cho Owner.</div>
+
+<!-- ============ MẪU DÒNG (JS nhân bản và điền dữ liệu) ============ -->
+<template id="t-move">
+  <div class="row"><span class="tag" data-f="tag"></span><span data-f="text"></span><span class="lbl" data-f="time"></span></div>
+</template>
+<template id="t-low">
+  <div class="row"><span data-f="name"></span><span class="tag" data-f="qty"></span></div>
+</template>
+<template id="t-inv">
+  <tr>
+    <td data-f="name"></td><td data-f="q"></td><td data-f="min"></td><td data-f="cost"></td>
+    <td><span class="tag" data-f="status"></span></td>
+    <td><button class="btn l" data-action="adj" data-f-btn>Điều chỉnh</button></td>
+  </tr>
+</template>
+<template id="t-req">
+  <div class="row">
+    <div><b data-f="name"></b><div class="lbl" data-f="meta"></div></div>
+    <span><button class="btn l" data-action="done" data-f-btn>Đã nhập</button> <button class="btn l" data-action="reject" data-f-btn>Từ chối</button></span>
+  </div>
+</template>
+<template id="t-item">
+  <button class="item" data-action="pick">
+    <img alt="" class="pic">
+    <b data-f="name"></b>
+    <span data-f="price"></span>
+    <span class="tag bad soldout-tag" hidden>Sold out</span>
+  </button>
+</template>
+<template id="t-sold">
+  <div class="row"><div><b data-f="name"></b> <span class="tag" data-f="status"></span></div><button class="btn l" data-action="soldtoggle" data-f-btn data-f="btn"></button></div>
+</template>
+<template id="t-stock">
+  <span class="tag" data-f="text"></span>
+</template>
+<template id="t-cart">
+  <div class="row">
+    <div><b data-f="name"></b><div class="lbl" data-f="price"></div></div>
+    <div class="qty">
+      <button class="qb" aria-label="Giảm" data-action="dec" data-f-btn>−</button>
+      <span data-f="q"></span>
+      <button class="qb" aria-label="Tăng" data-action="add" data-f-btn>+</button>
+      <button class="qb" aria-label="Xóa" data-action="del" data-f-btn>×</button>
+    </div>
+  </div>
+</template>
+<template id="t-order">
+  <div class="ord">
+    <div class="ord-head"><b data-f="id"></b><span class="lbl" data-f="time"></span></div>
+    <div class="ord-items"></div>
+    <button class="btn" data-action="next" data-f-btn></button>
+    <button class="btn l" data-action="cancel" data-f-btn>Hủy order</button>
+  </div>
+</template>
+
+<script src="app.js"></script>
+</body>
+</html>
