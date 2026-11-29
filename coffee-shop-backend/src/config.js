@@ -15,7 +15,7 @@ export const config = {
   backupDir: env.BACKUP_DIR || path.join(root, 'backups'),
   backupKeep: Number(env.BACKUP_KEEP || 14),
   // Thư mục frontend được phục vụ tĩnh tại "/" (để trống thì không phục vụ)
-  frontendDir: env.FRONTEND_DIR ?? path.resolve(root, 'coffee-shop-demo'),
+  frontendDir: env.FRONTEND_DIR ?? path.resolve(root, '..', 'coffee-shop-demo'),
   corsOrigin: env.CORS_ORIGIN || '*',
   tokenTtlHours: 12,
   maxFailedLogins: 5,
