@@ -3,10 +3,13 @@
 Backend cho đồ án quản lý quán cà phê (Owner / Staff / Barista), bám theo **`openapi.yaml`** (API v1, đủ 96 operation) và tài liệu đặc tả `Coffee_Shop_Management_System.docx`.
 
 - **Stack:** Node.js ≥ 20 · Express 4 · SQLite (better-sqlite3) · zod (validate) · bcryptjs
-- **Base URL:** `http://localhost:8080/api/v1` · Frontend demo được phục vụ luôn tại `http://localhost:8080/`
+- **Base URL API:** `http://localhost:8080/api/v1`
+- **Frontend demo:** nằm riêng trong thư mục `coffee-shop-demo/`.
 - **Test:** 20 test tích hợp end-to-end (`npm test`), đã đối chiếu response với schema OpenAPI
 
 ## Chạy nhanh
+
+Backend nằm trong thư mục `coffee-shop-backend/`. Mở terminal tại thư mục dự án, sau đó chạy:
 
 ```bash
 cd coffee-shop-backend
@@ -39,10 +42,11 @@ Dữ liệu mẫu khớp với FE demo: 26 nguyên liệu (có lô sắp hết h
 
 ## Cấu trúc
 
-
-
 ```
-src/
+coffee-shop-backend/
+  package.json
+  package-lock.json
+  src/
   server.js          khởi động, tự seed, tác vụ định kỳ (tự hủy order quá hạn, đánh dấu vắng, backup)
   app.js             Express app, CORS, định dạng lỗi chung, phục vụ FE + /uploads
   config.js
@@ -52,9 +56,8 @@ src/
   services/          nghiệp vụ lõi: inventory (FEFO, giữ chỗ, Sold out), orders, menu, payroll, reports
   routes/            auth · admin (users, devices, settings, reasons, option-groups) · menu · orders
                      inventory · hr (shifts, attendance, me, payroll) · reports (expenses, dashboard, audit, SSE)
-scripts/             backup.js, reset-owner.js
-test/api.test.js     test tích hợp
-openapi.yaml         bản sao hợp đồng API (test dùng để kiểm đủ route)
+  scripts/           backup.js, reset-owner.js
+  test/api.test.js   test tích hợp
+  openapi.yaml       bản sao hợp đồng API (test dùng để kiểm đủ route)
+coffee-shop-demo/    frontend demo tĩnh (tách riêng khỏi backend)
 ```
-
-
