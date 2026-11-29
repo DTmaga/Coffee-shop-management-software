@@ -8,13 +8,23 @@ import { dailyBackup } from '../scripts/backup.js';
 
 openDb();
 if (!one(`SELECT 1 FROM users LIMIT 1`)) {
-  console.log('[seed] DB trống – nạp dữ liệu mẫu');
+  console.log('[seed] Database is empty; loading sample data.');
   seed();
 }
 
 const app = createApp();
-app.listen(config.port, () => {
-  console.log(`Coffee Shop API: http://localhost:${config.port}/api/v1  (frontend: http://localhost:${config.port}/)`);
+const server = app.listen(config.port, () => {
+  console.log('Coffee Shop backend started:');
+  console.log(`  API (for integrations): http://localhost:${config.port}/api/v1`);
+  console.log(`  Coffee Shop app:        http://localhost:${config.port}/`);
+});
+server.on('error', (error) => {
+  if (error.code === 'EADDRINUSE') {
+    console.log(`Coffee Shop backend is already running on port ${config.port}.`);
+    process.exit(0);
+  }
+  console.error('Could not start Coffee Shop backend:', error.message);
+  process.exit(1);
 });
 
 if (config.schedulers) {

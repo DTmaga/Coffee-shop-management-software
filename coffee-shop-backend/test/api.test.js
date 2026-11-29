@@ -376,19 +376,26 @@ describe('Báo cáo, audit log, realtime, phủ OpenAPI', () => {
   });
   test('Mọi endpoint trong OpenAPI đều có route', async () => {
     const spec = fs.readFileSync(new URL('../openapi.yaml', import.meta.url), 'utf8');
-    const paths = [...spec.matchAll(/^ {2}(\/[^:]+):\n((?: {4}.*\n|\n)+)/gm)];
-    const missing = [];
-    let n = 0;
-    for (const [, p, block] of paths) {
-      for (const [, m] of block.matchAll(/^ {4}(get|post|put|patch|delete):/gm)) {
-        n++;
-        const url = p.replace('{id}', '999999').replace('{month}', '2026-11').replace('{date}', '2026-11-26').replace('{code}', 'sugar');
-        const r = await fetch(base + url, { method: m.toUpperCase(), headers: { authorization: `Bearer ${OWNER}` } });
-        const b = await r.text();
-        if (r.status === 404 && b.includes('Không có endpoint')) missing.push(`${m.toUpperCase()} ${p}`);
+    const lines = spec.split(/\r?\n/);
+    const operations = [];
+    let currentPath = null;
+    for (const line of lines) {
+      const pathMatch = line.match(/^  (\/[^:]+):\s*$/);
+      if (pathMatch) {
+        currentPath = pathMatch[1];
+        continue;
       }
+      const methodMatch = line.match(/^    (get|post|put|patch|delete):\s*$/);
+      if (currentPath && methodMatch) operations.push([currentPath, methodMatch[1]]);
     }
-    assert.ok(n >= 95, `chỉ đọc được ${n} operation`);
+    const missing = [];
+    for (const [p, m] of operations) {
+      const url = p.replace('{id}', '999999').replace('{month}', '2026-11').replace('{date}', '2026-11-26').replace('{code}', 'sugar');
+      const r = await fetch(base + url, { method: m.toUpperCase(), headers: { authorization: `Bearer ${OWNER}` } });
+      const b = await r.text();
+      if (r.status === 404 && b.includes('Không có endpoint')) missing.push(`${m.toUpperCase()} ${p}`);
+    }
+    assert.ok(operations.length >= 95, `chỉ đọc được ${operations.length} operation`);
     assert.deepEqual(missing, []);
   });
 });
