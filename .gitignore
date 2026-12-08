@@ -3,3 +3,5 @@ data/
 uploads/
 backups/
 .env
+.claude
+REVIEW_ISSUES.md
