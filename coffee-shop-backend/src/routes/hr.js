@@ -174,7 +174,7 @@ r.patch('/attendance/:id', ...owner, h((req, res) => {
     if (val && localDate(val) !== cur.date) throw E.validation(`${k} phải thuộc ngày ${cur.date} (không có ca qua nửa đêm)`);
   }
   if (ci && co && co <= ci) throw E.validation('Giờ check-out phải sau giờ check-in');
-  if (co && new Date(co) > now()) throw E.validation('Không bổ sung giờ ở tương lai');
+  if ((ci && new Date(ci) > now()) || (co && new Date(co) > now())) throw E.validation('Không bổ sung giờ ở tương lai');
   const shift = one(`SELECT * FROM shifts WHERE id = ?`, cur.shift_id);
   const before = attendanceCalc(cur, shift);
   tx(() => {

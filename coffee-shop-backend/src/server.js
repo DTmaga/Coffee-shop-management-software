@@ -20,8 +20,8 @@ const server = app.listen(config.port, () => {
 });
 server.on('error', (error) => {
   if (error.code === 'EADDRINUSE') {
-    console.log(`Coffee Shop backend is already running on port ${config.port}.`);
-    process.exit(0);
+    console.error(`Could not start Coffee Shop backend: port ${config.port} is already in use.`);
+    process.exit(1);
   }
   console.error('Could not start Coffee Shop backend:', error.message);
   process.exit(1);

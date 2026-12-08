@@ -10,6 +10,7 @@ const { openDb, getDb, run, one } = await import('../src/db/index.js');
 const { seed, DEV_DEVICE_TOKEN } = await import('../src/db/seed.js');
 const { createApp } = await import('../src/app.js');
 const time = await import('../src/lib/time.js');
+const { date: dateSchema } = await import('../src/lib/validate.js');
 const { autoCancelExpired } = await import('../src/services/orders.js');
 
 // 09:00 sáng 26/11/2026 giờ VN (ca 07:00–15:00 đang diễn ra)
@@ -48,6 +49,11 @@ const STAFF = await login('0900000002', 'staff123');
 const BARISTA = await login('0900000003', 'barista123');
 
 describe('Auth & phân quyền', () => {
+  test('Ngày lịch không tồn tại bị từ chối', () => {
+    assert.equal(dateSchema.safeParse('2026-02-28').success, true);
+    assert.equal(dateSchema.safeParse('2026-02-31').success, false);
+    assert.equal(dateSchema.safeParse('2024-02-29').success, true);
+  });
   test('Owner chỉ dùng chế độ work', async () => {
     const r = await call('POST', '/auth/login', { body: { phone: '0900000001', password: 'owner123', mode: 'personal' } });
     assert.equal(r.status, 422);

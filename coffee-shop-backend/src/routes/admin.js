@@ -1,5 +1,6 @@
 // Users, Devices, Settings, Reasons, Option groups
 import { Router } from 'express';
+import { randomInt } from 'node:crypto';
 import { all, insert, one, run, tx, update } from '../db/index.js';
 import { config } from '../config.js';
 import { audit } from '../lib/audit.js';
@@ -112,7 +113,7 @@ r.post('/users/:id/pay-rates', ...owner, h((req, res) => {
 
 // ============================== Devices ==============================
 const deviceOut = (d) => ({ id: d.id, name: d.name, status: d.status, last_seen_at: toLocalIso(d.last_seen_at), created_at: toLocalIso(d.created_at) });
-const activationCode = () => String(Math.floor(100000 + Math.random() * 900000));
+const activationCode = () => String(randomInt(100000, 1000000));
 
 r.get('/devices', ...owner, h((_req, res) => res.json(all(`SELECT * FROM devices ORDER BY id`).map(deviceOut))));
 
@@ -157,7 +158,7 @@ r.get('/settings', authenticate, allow('owner', 'staff', 'barista'), h((_req, re
 r.put('/settings', ...owner, h((req, res) => {
   const b = v.parse(SettingsSchema, req.body);
   const old = getSetting('general');
-  const val = { ...b, bank: b.bank ?? old.bank ?? null };
+  const val = { ...b, bank: b.bank === undefined ? (old.bank ?? null) : b.bank };
   run(`INSERT OR REPLACE INTO settings (key, value) VALUES ('general', ?)`, JSON.stringify(val));
   audit(req.auth.userId, 'settings.update', 'settings', null, 'Cập nhật cấu hình quán', { old, new: val });
   res.json(val);
