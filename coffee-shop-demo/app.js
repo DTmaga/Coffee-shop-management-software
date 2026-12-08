@@ -87,13 +87,43 @@ const save = () => { try { localStorage.setItem('cs5', JSON.stringify(S)); } cat
 let payMo = '', payExp = 0, user = null, view = '', cart = [], payId = null, optId = null, pay = 'VietQR', cancelId = null, cat = 'Cà phê', adjId = null, soldId = null;
 
 /* ---------- Xác thực Backend ---------- */
-const API_BASE = '/api/v1';
+const BACKEND_ORIGIN = (location.protocol === 'http:' || location.protocol === 'https:') && location.port === '8080'
+  ? ''
+  : `http://${location.hostname || 'localhost'}:8080`;
+const API_BASE = `${BACKEND_ORIGIN}/api/v1`;
 const AUTH_STORAGE_KEY = 'coffee_shop_auth_v1';
+const DEVICE_TOKEN_KEY = 'coffee_shop_device_token_v1';
+const DEVICE_TOKEN_DEFAULT = 'dev-counter-device-token';
 // Mỗi tab có phiên đăng nhập riêng: Staff ở tab này không ghi đè phiên Barista ở tab khác.
 localStorage.removeItem(AUTH_STORAGE_KEY); // Dọn token dùng chung từ phiên bản cũ.
 let authToken = sessionStorage.getItem(AUTH_STORAGE_KEY) || '';
 let authSession = null;
 let backendMenuLoaded = false;
+let hrData = {users: [], shifts: [], attendance: [], expenses: [], payroll: null, dashboard: null, meAttendance: [], mePayroll: null};
+const deviceToken = () => sessionStorage.getItem(DEVICE_TOKEN_KEY) || DEVICE_TOKEN_DEFAULT;
+const localDateTime = value => value ? new Date(value).toLocaleTimeString('vi-VN', {hour:'2-digit', minute:'2-digit', timeZone:'Asia/Ho_Chi_Minh'}) : '';
+async function refreshHrData() {
+  if (!user) return;
+  const month = today().slice(0, 7);
+  if (user.personal) {
+    const [shifts, attendance, payroll] = await Promise.all([
+      apiRequest('/me/shifts'), apiRequest(`/me/attendance?month=${month}`), apiRequest(`/me/payroll?month=${month}`),
+    ]);
+    hrData.meShifts = shifts; hrData.meAttendance = attendance; hrData.mePayroll = payroll; return;
+  }
+  if (user.role !== 'owner') {
+    const [shifts, attendance] = await Promise.all([apiRequest('/shifts'), apiRequest(`/me/attendance?month=${month}`)]);
+    hrData.myShifts = shifts; hrData.myAttendance = attendance; return;
+  }
+  const [users, shifts, attendance, expenses, payroll, dashboard, report, daily] = await Promise.all([
+    apiRequest('/users?page=1&page_size=200'), apiRequest('/shifts?from=' + month + '-01&to=' + month + '-31'),
+    apiRequest('/attendance?page=1&page_size=200&from=' + month + '-01&to=' + month + '-31'),
+    apiRequest(`/expenses?month=${month}`), apiRequest(`/payroll/periods/${payMo || month}`), apiRequest('/dashboard'),
+    apiRequest(`/reports/months/${month}`), apiRequest(`/reports/daily/${today()}`),
+  ]);
+  hrData.users = pageRows(users); hrData.shifts = pageRows(shifts); hrData.attendance = pageRows(attendance);
+  hrData.expenses = pageRows(expenses); hrData.payroll = payroll; hrData.dashboard = dashboard; hrData.report = report; hrData.daily = daily;
+}
 
 async function apiRequest(path, {method = 'GET', body, token = authToken, headers = {}} = {}) {
   const options = { method, headers: {...headers} };
@@ -153,6 +183,7 @@ async function restoreAuthSession() {
     await refreshBackendOrders();
     await loadInventoryReasons().catch(error => console.warn('Không tải được lý do kho:', error.message));
     await refreshBackendInventory();
+    await refreshHrData();
     view = user.personal ? 'me' : user.role === 'owner' ? 'dash' : user.role === 'staff' ? 'pos' : 'queue';
   } catch (error) {
     authToken = '';
@@ -195,7 +226,13 @@ const DEF_IMG = {'Cà phê đen':'den', 'Cà phê sữa':'sua', 'Cà phê muối
   'Trà ô long nhài sữa':'olongnhai', 'Trà sữa ô long dâu':'ts_dau', 'Trà sữa ô long đào':'ts_dao',
   'Trà lài đắc thơm':'tra_dacthom', 'Trà lài vải hoa hồng':'tra_vai', 'Trà đào':'tra_dao', 'Trà đào cam':'tra_daocam', 'Trà ổi hồng':'oihong', 'Trà sen vàng':'senvang',
   'Matcha latte':'matcha_latte', 'Matcha latte dâu':'matcha_dau', 'Matcha kem muối':'matcha_muoi'};
-const imgOf = i => i.img || 'images/' + (DEF_IMG[i.n] || 'sua') + '.jpg';
+const resolveAsset = url => {
+  if (!url) return '';
+  if (url.startsWith('/uploads/')) return `${BACKEND_ORIGIN}${url}`;
+  if (url.startsWith('/images/')) return url.slice(1);
+  return url;
+};
+const imgOf = i => resolveAsset(i.img) || ('images/' + (DEF_IMG[i.n] || 'sua') + '.jpg');
 const missing = it => Object.entries(it.r).filter(([k, v]) => inv(k).q - reserved(k) < v).map(([k]) => inv(k).name);
 const sizesOf = it => Array.isArray(it.backendSizes) ? it.backendSizes.filter(s => s.available !== false).map(s => s.size_code) : Object.keys(SIZES).filter(k => k === 'M' || it.l);
 let TOPS = [{id:'tv', n:'Thạch vải', p:10000, r:{tv:50}}, {id:'td', n:'Thạch đào', p:10000, r:{td:50}}, {id:'to', n:'Thạch ổi', p:10000, r:{to:50}}, {id:'p1', n:'Trân châu ô long', p:10000, r:{p1:50}}, {id:'p2', n:'Trân châu 3Q', p:10000, r:{p2:50}}, {id:'p3', n:'Trân châu khoai môn', p:10000, r:{p3:50}}, {id:'pm', n:'Phô mai viên', p:10000, r:{pm:40}}];
@@ -290,7 +327,7 @@ function mapBackendOrder(order) {
       ice: line.ice || '100%',
       note: line.note || '',
       q: line.quantity,
-      p: line.unit_price,
+      c: line.unit_cost ?? 0,
       apiLineId: line.id,
     };
   });
@@ -300,6 +337,7 @@ function mapBackendOrder(order) {
     orderNumber: order.order_number,
     i: localItems,
     t: order.total_amount,
+    c: localItems.reduce((sum, line) => sum + Number(line.c || 0) * Number(line.q || 0), 0),
     name: order.customer_name || '',
     pay: order.payment_method || 'QR',
     s: backendStatusToLocal[order.status] || order.status,
@@ -514,40 +552,32 @@ function renderOwner() {
   }
 
   /* Dashboard: chỉ tính order Sẵn sàng / Đã giao */
-  const td = today(), mo = td.slice(0, 7);
+  const td = today(), mo = td.slice(0, 7), dashboard = hrData.dashboard;
   const dOf = o => o.d || td;
   const okO = S.orders.filter(o => o.s === 'ready' || o.s === 'done');
   const monthO = okO.filter(o => dOf(o).startsWith(mo));
   const days = new Set(monthO.map(dOf)).size || 1;
-  const sum = (l, k) => l.reduce((s, o) => s + o[k], 0);
-  const dayO = okO.filter(o => dOf(o) === td);
   const row = (name, qty, cls) => { const r = make('t-low', {name, qty}); if (cls) $('.tag', r).classList.add(cls); return r; };
   $('#d-date').textContent = 'Hôm nay ' + td;
-  $('#d-avgrev').textContent = money(Math.round(sum(monthO, 't') / days));
-  $('#d-avgprofit').textContent = money(Math.round((sum(monthO, 't') - sum(monthO, 'c')) / days));
-  const wasteM = (S.waste || []).filter(w => w.d.startsWith(mo)), wasteD = (S.waste || []).filter(w => w.d === td);
-  const expM = (S.exp || []).filter(e => e.m === mo);
-  $('#d-reqn').textContent = money(sum(monthO, 't') - sum(monthO, 'c') - sum(expM, 'amt') - sum(wasteM, 'cost'));
-  const att = S.att || [], miss = att.filter(a => !a.o && a.d < td);
+  const summary = hrData.report || {};
+  $('#d-avgrev').textContent = money(summary.avg_daily_revenue || 0);
+  $('#d-avgprofit').textContent = money(summary.trading_days ? Math.round(summary.gross_profit / summary.trading_days) : 0);
+  $('#d-reqn').textContent = money(summary.net_profit || 0);
+  const att = dashboard?.attendance_today || hrData.attendance;
+  const miss = dashboard?.missing_checkouts || [];
   $('#d-miss').textContent = miss.length;
-  fill($('#d-hr'), [...att.filter(a => a.d === td).map(a => row(a.u, `${a.i} – ${a.o || 'đang làm'}`, a.o ? 'ok' : 'warn')),
-    ...miss.map(a => row(`${a.u} (${a.d})`, 'Thiếu check-out', 'bad'))], $('#d-hr-empty'));
-  fill($('#d-eod'), [
-    row('Tổng doanh thu', money(sum(dayO, 't'))),
-    row('Số đơn', dayO.length),
-    row('Đơn hủy / hoàn', S.orders.filter(o => o.s === 'cancel' && dOf(o) === td).length),
-    row('Hao hụt', money(sum(wasteD, 'cost')))
-  ]);
-  const cnt = {};
-  monthO.forEach(o => o.i.forEach(c => cnt[c.id] = (cnt[c.id] || 0) + c.q));
-  fill($('#d-top'), Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, q]) => row(item(id).n, q + ' ly')), $('#d-top-empty'));
+  fill($('#d-hr'), [...att.filter(a => a.date === td).map(a => row(a.user?.full_name || '', `${localDateTime(a.check_in_at)} – ${localDateTime(a.check_out_at) || 'đang làm'}`, a.check_out_at ? 'ok' : 'warn')),
+    ...miss.map(a => row(`${a.user?.full_name || ''} (${a.date})`, 'Thiếu check-out', 'bad'))], $('#d-hr-empty'));
+  const dayReport = hrData.daily || {};
+  fill($('#d-eod'), [row('Tổng doanh thu', money(dayReport.revenue || 0)), row('Số đơn', dayReport.order_count || 0), row('Đơn hủy / hoàn', dayReport.cancelled_count || 0), row('Hao hụt', money(dayReport.waste_cost || 0))]);
+  fill($('#d-top'), (dashboard?.top_items || []).map(x => row(x.name, `${x.quantity} ly`)), $('#d-top-empty'));
   fill($('#d-stockst'), S.inv.map(i => row(i.name, `${i.q} ${i.u} · ${STOCK_LABEL[level(i)]}`, level(i))));
-  fill($('#d-reqs'), S.reqs.filter(r => !r.st || r.st === 'pending').map(r => row(r.n, `${r.by} · ${r.h}`, 'warn')), $('#d-reqs-empty'));
+  fill($('#d-reqs'), (dashboard?.pending_stock_requests || S.reqs.filter(r => !r.st || r.st === 'pending')).map(r => row(r.ingredient_name || r.n, `${r.requested_by?.full_name || r.by || ''} · ${r.created_at ? localDateTime(r.created_at) : r.h || ''}`, 'warn')), $('#d-reqs-empty'));
 
   fill($('#log-list'), (S.log || []).slice(0, 100).map(x => make('t-move', {tag: 'Log', text: `${x.x} · ${x.by}`, time: x.h})), $('#log-empty'));
 
-  fill($('#att-list'), [...(S.att || [])].reverse().map(a => row(`${a.u} · ${a.d}`, a.o ? `${a.i} – ${a.o}` : 'Thiếu check-out', a.o ? 'ok' : 'bad')), $('#att-empty'));
-  fill($('#cost-list'), (S.exp || []).filter(e => e.m === mo).map(e => row(`${e.n} (${e.type})`, money(e.amt))), $('#cost-empty'));
+  fill($('#att-list'), [...hrData.attendance].reverse().map(a => row(`${a.user?.full_name || ''} · ${a.date}`, `${localDateTime(a.check_in_at) || '—'} – ${localDateTime(a.check_out_at) || '—'} · ${a.status}`, a.status === 'completed' ? 'ok' : 'warn')), $('#att-empty'));
+  fill($('#cost-list'), hrData.expenses.map(e => row(`${e.name} (${e.category})`, money(e.amount))), $('#cost-empty'));
 
   renderX();
 
@@ -665,7 +695,7 @@ function render() {
   else if (user.role === 'staff') renderPos();
   else renderBarista();
   if (user.role === 'barista') renderSold();
-  if (user.role !== 'owner') { const a = myAtt(); $$('.checkin').forEach(b => { b.textContent = !a ? 'Check-in' : !a.o ? 'Check-out' : 'Đã check-out'; b.classList.toggle('on', !!a && !a.o); }); }
+  if (user.role !== 'owner') { const a = (hrData.myAttendance || []).find(x => x.date === today()); $$('.checkin').forEach(b => { b.textContent = !a || a.status === 'absent' ? 'Check-in' : ['in_progress','missing_checkout'].includes(a.status) ? 'Check-out' : 'Đã check-out'; b.classList.toggle('on', !!a && ['in_progress','missing_checkout'].includes(a.status)); }); }
   if (user.role === 'staff') renderQueue();
 }
 
@@ -697,7 +727,11 @@ async function doLogin() {
       const allowed = error.details?.allowed_positions;
       if (error.code === 'VALIDATION_ERROR' && Array.isArray(allowed) && allowed.length) {
         const choice = window.prompt(`Tài khoản có nhiều vị trí. Nhập vị trí muốn đăng nhập: ${allowed.join(' / ')}`, allowed[0]);
-        if (choice === null) return;
+        if (choice === null) {
+          errorBox.textContent = 'Đã hủy đăng nhập. Vui lòng chọn lại chế độ đăng nhập hoặc vị trí làm việc.';
+          errorBox.classList.remove('hide');
+          return;
+        }
         const selected = choice.trim().toLowerCase();
         if (!allowed.includes(selected)) throw new Error(`Vị trí không hợp lệ. Hãy chọn: ${allowed.join(' / ')}`);
         data = await apiRequest('/auth/login', {method: 'POST', body: {...body, position: selected}, token: ''});
@@ -724,6 +758,7 @@ async function doLogin() {
     await refreshBackendOrders();
     await loadInventoryReasons();
     await refreshBackendInventory({silent:false});
+    await refreshHrData();
     view = user.personal ? 'me' : user.role === 'owner' ? 'dash' : user.role === 'staff' ? 'pos' : 'queue';
     $('#pw').value = '';
     render();
@@ -923,15 +958,20 @@ function act(a, v, el) {
       }
       break;
     }
-    case 'lock': { S.lock = S.lock || {}; S.lock[v] = !S.lock[v]; lg((S.lock[v] ? 'Khóa' : 'Mở') + ' tài khoản ' + v); save(); break; }
+    case 'lock': {
+      (async () => { try { const target = hrData.users.find(u => String(u.id) === String(v)); if (!target) throw new Error('Không tìm thấy tài khoản Backend.');
+        await apiRequest(`/users/${target.id}/${target.status === 'locked' ? 'unlock' : 'lock'}`, {method:'POST'});
+        await refreshHrData(); render(); toast('Đã cập nhật trạng thái tài khoản.');
+      } catch (error) { toast(`Không thể cập nhật tài khoản: ${error.message}`); } })(); return;
+    }
     case 'addshift': {
       const d = $('#sh-d').value, s = $('#sh-s').value, e = $('#sh-e').value;
-      if (d && s && e) { (S.shifts = S.shifts || []).push({u: $('#sh-u').value, pos: $('#sh-p').value, d, s, e}); lg(`Tạo ca ${d} ${s}-${e}`); save(); }
+      if (d && s && e) { (async () => { try { await apiRequest('/shifts',{method:'POST',body:{user_id:Number($('#sh-u').value),position:$('#sh-p').value.toLowerCase(),date:d,start_time:s,end_time:e}}); await refreshHrData(); render(); toast('Đã tạo ca làm trên Backend.'); } catch(error) { toast(`Không thể tạo ca: ${error.message}`); } })(); return; }
       break;
     }
     case 'closepay2': {
-      const mo = today().slice(0, 7); S.closed = S.closed || {};
-      S.closed[mo] = payRows().map(r => ({...r})); lg('Chốt kỳ lương ' + mo); save(); break;
+      const mo = payMo || today().slice(0, 7);
+      (async () => { try { await apiRequest(`/payroll/periods/${mo}/close`,{method:'POST'}); await refreshHrData(); render(); toast(`Đã chốt kỳ lương ${mo}.`); } catch(error) { toast(`Không thể chốt kỳ lương: ${error.message}`); } })(); return;
     }
     case 'delimg': { const it = item(v); delete it.img; lg('Xóa ảnh món ' + it.n); save(); break; }
     case 'cancel':
@@ -956,17 +996,19 @@ function act(a, v, el) {
       break;
     }
     case 'checkin': {
-      S.att = S.att || [];
-      const a = myAtt();
-      if (!a) S.att.push({u: user.fullName, d: today(), i: now()}); else if (!a.o) a.o = now();
-      lg(`${a && !a.o ? 'Check-out' : a ? '' : 'Check-in'} ${user.fullName}`); save();
-      break;
+      (async () => { try { const a = (hrData.myAttendance || []).find(x => x.date === today());
+        const endpoint = a && ['in_progress','missing_checkout'].includes(a.status) ? '/attendance/check-out' : '/attendance/check-in';
+        await apiRequest(endpoint,{method:'POST',headers:{'X-Device-Token':deviceToken()}});
+        await refreshHrData(); render(); toast(endpoint.endsWith('in') ? 'Đã check-in.' : 'Đã check-out.');
+      } catch(error) { toast(`Không thể chấm công: ${error.message}`); } })(); return;
     }
     case 'addexp': {
       const n = $('#cx-name').value.trim(), amt = +$('#cx-amt').value;
       if (n && amt > 0) {
-        (S.exp = S.exp || []).push({n, amt, type: $('#cx-type').value, m: today().slice(0, 7), d: today()});
-        lg(`Nhập chi phí: ${n} ${money(amt)}`); $('#cx-name').value = ''; $('#cx-amt').value = ''; save();
+        (async () => { try { const kind = $('#cx-type').value === 'Cố định hằng tháng' ? 'monthly' : 'one_time';
+          await apiRequest('/expenses',{method:'POST',body:{name:n,category:$('#cx-category').value,kind,amount:amt,...(kind === 'monthly' ? {month:today().slice(0,7)} : {date:today()})}});
+          $('#cx-name').value=''; $('#cx-amt').value=''; await refreshHrData(); render(); toast('Đã lưu chi phí trên Backend.');
+        } catch(error) { toast(`Không thể lưu chi phí: ${error.message}`); } })(); return;
       }
       break;
     }
@@ -983,12 +1025,12 @@ function act(a, v, el) {
       return;
     case 'soldtoggle': {
       const it = item(v);
-      if (it.so) { delete it.so; lg(`Bật lại Available: ${it.n}`); save(); break; }
+      if (it.backendSoldOut?.is_sold_out) { (async()=>{ try { await apiRequest(`/menu-items/${it.apiId}/manual-sold-out`,{method:'PUT',body:{is_sold_out:false}}); await refreshBackendMenuSafely(); render(); } catch(error) { toast(`Không thể bật lại món: ${error.message}`); } })(); return; }
       soldId = +v;
       $('#sold-name').textContent = it.n;
-      $('#sold-reason').replaceChildren(...SOLD_REASONS.map(s => new Option(s)));
-      $('#dlg-sold').showModal();
-      return;
+      (async()=>{ try { const rows = pageRows(await apiRequest('/reasons?type=sold_out&active_only=true')); if (!rows.length) throw new Error('Backend chưa cấu hình lý do sold-out.');
+        $('#sold-reason').replaceChildren(...rows.map(r => new Option(r.label,String(r.id)))); $('#dlg-sold').showModal();
+      } catch(error) { toast(`Không tải được lý do sold-out: ${error.message}`); } })(); return;
     }
     case 'req':
       (async () => {
@@ -1070,9 +1112,10 @@ $('#dlg-waste').addEventListener('close', e => {
 $('#dlg-sold').addEventListener('close', e => {
   if (e.target.returnValue !== 'ok') return;
   const it = item(soldId), reason = $('#sold-reason').value;
-  it.so = {by: user.fullName, reason, h: now()};
-  lg(`Đặt Sold out thủ công: ${it.n} – ${reason}`);
-  save(); render();
+  (async()=>{ try { if (!it?.apiId) throw new Error('Không tìm thấy mã món Backend.');
+    await apiRequest(`/menu-items/${it.apiId}/manual-sold-out`,{method:'PUT',body:{is_sold_out:true,reason_id:Number(reason)}});
+    await refreshBackendMenuSafely(); render(); toast(`Đã cập nhật trạng thái ${it.n} trên Backend.`);
+  } catch(error) { toast(`Không thể đặt sold-out: ${error.message}`); } })();
 });
 
 /* Owner điều chỉnh tồn kho */
@@ -1124,54 +1167,46 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 const tag = (t, c) => `<span class="tag ${c || ''}">${esc(t)}</span>`;
 const tbl = (heads, rows) => `<div class="card"><table><thead><tr>${heads.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(x => `<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table>${rows.length ? '' : '<div class="lbl">Chưa có dữ liệu.</div>'}</div>`;
 const STATUS = {unpaid:['Chưa thanh toán','warn'], paid:['Đã thanh toán','warn'], making:['Đang pha','warn'], ready:['Sẵn sàng','ok'], done:['Đã giao','ok'], cancel:['Đã hủy','bad']};
-const RATE = {staff: 25000, barista: 28000};
-const hrs = a => { if (!a.o) return 0; const m = t => +t.slice(0, 2) * 60 + +t.slice(3, 5); return Math.max(0, m(a.o) - m(a.i)) / 60; };
-function payRows(who, m) {
-  const mo = m || today().slice(0, 7);
-  return USERS.filter(u => u.role !== 'owner' && (!who || u.fullName === who)).map(u => {
-    const h = (S.att || []).filter(a => a.u === u.fullName && a.d.startsWith(mo)).reduce((s, a) => s + hrs(a), 0);
-    const base = Math.round(h * RATE[u.role]);
-    const ded = (S.waste || []).filter(w => w.ded && w.by === u.fullName && w.d.startsWith(mo)).reduce((s, w) => s + Math.round(w.cost), 0);
-    return {name: u.fullName, role: u.roleLabel, h: +h.toFixed(2), base, ded, net: base - ded};
-  });
-}
 function renderX() {
   const X = k => $('#x-' + k), mo = today().slice(0, 7);
   X('menu').innerHTML = tbl(['Ảnh', 'Món', 'Nhóm', 'Giá M / L', 'Recipe (size M)', 'Trạng thái', ''], S.menu.map(i => [
     `<img class="th" src="${imgOf(i)}" alt=""><br><label class="lbl imgbtn">Đổi ảnh<input type="file" accept="image/*" hidden data-img="${i.id}"></label>${i.img ? ` · <a href="#" class="lbl" data-action="delimg" data-value="${i.id}">Xóa</a>` : ''}`, `<b>${esc(i.n)}</b>`, esc(i.c), `${money(i.p)} / ${i.l ? money(i.l) : '—'}`,
-    esc(Object.entries(i.r).map(([k, v]) => `${v}${inv(k).u} ${inv(k).name}`).join(', ')),
+    esc(Object.entries(i.r).map(([k, v]) => { const ingredient = inv(k); return ingredient ? `${v}${ingredient.u} ${ingredient.name}` : `${v} ${k}`; }).join(', ')),
     i.so ? tag('Sold out thủ công', 'bad') : soldOut(i) ? tag('Thiếu: ' + missing(i).join(', '), 'warn') : tag('Đang bán', 'ok'),
     `<button class="btn l" data-action="soldtoggle" data-value="${i.id}">${i.so ? 'Bật lại' : 'Đặt Sold out'}</button>`])) +
     `<div class="card"><h2>Tùy chọn</h2><div class="lbl">Size L: recipe ×${SIZES.L.m} (món không có giá L chỉ bán size M)<br>Topping: ${TOPS.map(t => `${t.n} (+${money(t.p)})`).join(' · ')}<br>Mức đường: ${SUGAR.join(', ')} · Mức đá: ${ICE.join(', ')}</div></div>`;
   X('orders').innerHTML = tbl(['#', 'Khách', 'Món', 'Tổng', 'Trạng thái', 'Thanh toán', 'Giờ'], [...S.orders].reverse().map(o => [
-    o.id, esc(o.name || '—'), esc(o.i.map(c => `${c.q}× ${item(c.id).n}`).join(', ')), money(o.t),
+    o.id, esc(o.name || '—'), esc(o.i.map(c => `${c.q}× ${item(c.id)?.n || c.id}`).join(', ')), money(o.t),
     tag(...STATUS[o.s]), o.paidBy ? `${esc(o.pay)} · ${esc(o.paidBy)} ${o.paidAt}` : '—', esc(o.h) + (o.reason ? ` · ${esc(o.reason)}` : '')]));
   X('reqs').innerHTML = tbl(['Nguyên liệu', 'Lý do', 'Người gửi', 'Giờ', 'Trạng thái', ''], [...S.reqs].reverse().map(r => {
     const st = r.st || 'pending';
     return [esc(r.n), esc(r.why || ''), esc(r.by), r.h, tag({pending:'Chờ xử lý', done:'Đã nhập', rejected:'Từ chối'}[st], st === 'done' ? 'ok' : st === 'rejected' ? 'bad' : 'warn'),
       st === 'pending' ? `<button class="btn l" data-action="done" data-value="${r.id}">Đã nhập</button> <button class="btn l" data-action="reject" data-value="${r.id}">Từ chối</button>` : ''];
   }));
-  X('staff').innerHTML = tbl(['Họ tên', 'Số điện thoại', 'Vai trò', 'Lương/giờ', 'Trạng thái', ''], USERS.map(u => [
-    esc(u.fullName), u.phone, esc(u.roleLabel), u.role === 'owner' ? '—' : money(RATE[u.role]),
-    (S.lock || {})[u.phone] ? tag('Đã khóa', 'bad') : tag('Hoạt động', 'ok'),
-    u.role === 'owner' ? '' : `<button class="btn l" data-action="lock" data-value="${u.phone}">${(S.lock || {})[u.phone] ? 'Mở khóa' : 'Khóa'}</button>`]));
-  const opts = USERS.filter(u => u.role !== 'owner').map(u => `<option>${esc(u.fullName)}</option>`).join('');
+  X('staff').innerHTML = tbl(['Họ tên', 'Số điện thoại', 'Vai trò', 'Mức lương', 'Trạng thái', ''], hrData.users.map(u => [
+    esc(u.full_name), esc(u.phone), esc(u.roles.join(', ')), u.current_pay_rate ? `${money(u.current_pay_rate.amount)} / ${u.current_pay_rate.pay_type === 'hourly' ? 'giờ' : 'tháng'}` : '—',
+    u.status === 'locked' ? tag('Đã khóa', 'bad') : tag('Hoạt động', 'ok'),
+    u.roles.includes('owner') ? '' : `<button class="btn l" data-action="lock" data-value="${u.id}">${u.status === 'locked' ? 'Mở khóa' : 'Khóa'}</button>`]));
+  const opts = hrData.users.filter(u => u.roles.some(role => ['staff','barista'].includes(role))).map(u => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('');
   X('shift').innerHTML = `<div class="card"><h2>Tạo ca làm</h2><div class="stack"><select id="sh-u">${opts}</select><select id="sh-p"><option>Staff</option><option>Barista</option></select><input id="sh-d" type="date" value="${today()}"><input id="sh-s" type="time" value="07:00"><input id="sh-e" type="time" value="14:00"><button class="btn" data-action="addshift">Lưu ca</button></div></div>` +
-    tbl(['Ngày', 'Giờ', 'Nhân viên', 'Vị trí'], [...(S.shifts || [])].reverse().map(s => [s.d, `${s.s} – ${s.e}`, esc(s.u), esc(s.pos)]));
-  const cur = mo, pm = payMo || cur, rows = payRows(null, pm), closed = (S.closed || {})[pm];
-  const months = [...new Set([cur, ...Object.keys(S.closed || {}), ...(S.att || []).map(a => a.d.slice(0, 7))])].sort().reverse();
+    tbl(['Ngày', 'Giờ', 'Nhân viên', 'Vị trí'], [...hrData.shifts].reverse().map(s => [esc(s.date), `${esc(s.start_time)} – ${esc(s.end_time)}`, esc(s.user?.full_name || ''), esc(s.position)]));
+  X('att').innerHTML = tbl(['Ngày', 'Nhân viên', 'Check-in', 'Check-out', 'Trạng thái'], hrData.attendance.map(a => [esc(a.date), esc(a.user?.full_name || ''), esc(localDateTime(a.check_in_at) || '—'), esc(localDateTime(a.check_out_at) || '—'), esc(a.status)]));
+  const cur = mo, pm = payMo || cur, payroll = hrData.payroll || {lines:[],status:'open'}, closed = payroll.status === 'closed';
+  const months = [cur, ...new Set(hrData.attendance.map(a => a.date.slice(0,7)))].sort().reverse();
   const nx = new Date(+cur.slice(0, 4), +cur.slice(5), 1), nextStart = `01/${String(nx.getMonth() + 1).padStart(2, '0')}/${nx.getFullYear()}`;
-  X('pay').innerHTML = `<div class="card"><div class="row"><b>Kỳ lương</b><select id="pay-mo">${months.map(m => `<option value="${m}"${m === pm ? ' selected' : ''}>${m}${(S.closed || {})[m] ? ' (đã chốt)' : m === cur ? ' (kỳ hiện tại)' : ''}</option>`).join('')}</select></div><div class="lbl">Kỳ lương = 1 tháng dương lịch. Sau khi chốt, kỳ đó bị khóa; kỳ mới tự bắt đầu từ ${nextStart}. Cần chỉnh kỳ đã chốt thì tạo khoản điều chỉnh ở kỳ sau.</div></div>` + tbl(['Nhân viên', 'Giờ công', 'Lương cơ bản', 'Trừ pha hỏng', 'Thực nhận'], (closed || rows).map(r => [esc(r.name), r.h, money(r.base), money(r.ded), `<b>${money(r.net)}</b>`])) +
-    `<div class="card"><div class="lbl">Kỳ ${pm}: ${closed ? 'Đã chốt, không sửa được' : 'Tạm tính, chưa chốt'}. Lương theo giờ; chỉ lỗi pha chế mới bị trừ.</div>${closed || pm !== cur ? '' : '<button class="btn" data-action="closepay2">Chốt kỳ lương</button>'}</div>`;
+  X('pay').innerHTML = `<div class="card"><div class="row"><b>Kỳ lương</b><input id="pay-mo" type="month" value="${pm}"></div><div class="lbl">Kỳ lương = 1 tháng dương lịch. Kỳ đang mở được tính tạm; kỳ đã chốt dùng snapshot Backend.</div></div>` + tbl(['Nhân viên', 'Loại lương', 'Lương cơ bản', 'Trễ/vắng', 'Hao hụt', 'Điều chỉnh', 'Thực nhận'], payroll.lines.map(r => [esc(r.user.full_name), esc(r.pay_type), money(r.base_pay), money(r.late_early_deduction + r.absent_deduction), money(r.waste_deduction), money(r.adjustments), `<b>${money(r.net_pay)}</b>`])) +
+    `<div class="card"><div class="lbl">Kỳ ${pm}: ${closed ? 'Đã chốt' : 'Tạm tính, chưa chốt'} · Tổng thực nhận ${money(payroll.total_net_pay)}</div>${closed || pm >= cur ? '' : '<button class="btn" data-action="closepay2">Chốt kỳ lương</button>'}</div>`;
+  X('cost').innerHTML = tbl(['Khoản chi', 'Loại', 'Ngày/kỳ', 'Số tiền'], hrData.expenses.map(e => [esc(e.name), esc(e.category), esc(e.date || e.month || ''), money(e.amount)]));
 }
 function renderMe() {
-  const mo = today().slice(0, 7), r = payRows(user.fullName)[0], c = (S.closed || {})[mo], p = c ? c.find(x => x.name === user.fullName) || r : r;
-  $('#x-me').innerHTML = `<div class="card"><h2>Lương ${mo}</h2><div class="lbl">${c ? 'Số chính thức (đã chốt)' : 'Tạm tính, chưa chốt'}</div><div class="num">${money(p.net)}</div><div class="lbl">Giờ công ${p.h} · Lương cơ bản ${money(p.base)} · Trừ pha hỏng ${money(p.ded)}</div></div>` +
-    tbl(['Ngày', 'Vào', 'Ra', 'Giờ'], (S.att || []).filter(a => a.u === user.fullName).reverse().map(a => [a.d, a.i, a.o || tag('Thiếu check-out', 'bad'), hrs(a).toFixed(2)]));
+  const mo = today().slice(0, 7), p = hrData.mePayroll || {}, line = p.line;
+  $('#x-me').innerHTML = `<div class="card"><h2>Lương ${mo}</h2><div class="lbl">${p.is_provisional ? 'Tạm tính, chưa chốt' : 'Số chính thức (đã chốt)'}</div><div class="num">${money(line?.net_pay || 0)}</div><div class="lbl">Lương cơ bản ${money(line?.base_pay || 0)} · Trừ trễ/vắng ${money((line?.late_early_deduction || 0)+(line?.absent_deduction || 0))} · Hao hụt ${money(line?.waste_deduction || 0)}</div></div>` +
+    tbl(['Ngày', 'Vào', 'Ra', 'Trạng thái', 'Giờ công'], hrData.meAttendance.map(a => [esc(a.date), esc(localDateTime(a.check_in_at) || '—'), esc(localDateTime(a.check_out_at) || '—'), esc(a.status), (a.counted_minutes / 60).toFixed(2)])) +
+    tbl(['Ngày', 'Ca', 'Vị trí'], (hrData.meShifts || []).map(s => [esc(s.date), `${esc(s.start_time)} – ${esc(s.end_time)}`, esc(s.position)]));
 }
 render();
 
-document.addEventListener('change', e => { if (e.target.id === 'pay-mo') { payMo = e.target.value; render(); } });
+document.addEventListener('change', e => { if (e.target.id === 'pay-mo') { payMo = e.target.value; refreshHrData().then(render).catch(error => toast(`Không tải được kỳ lương: ${error.message}`)); } });
 
 /* Owner chọn ảnh cho từng món: thu nhỏ về 320px rồi lưu trong trình duyệt */
 document.addEventListener('change', e => {

@@ -125,9 +125,10 @@
       <div class="card"><div id="log-list"></div><div id="log-empty" class="lbl">Chưa có.</div></div>
     </section>
     <section data-view="cost" class="view"><div class="top"><h1>Chi phí</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div>
-      <div class="card"><h2>Nhập chi phí</h2><div class="stack">
+        <div class="card"><h2>Nhập chi phí</h2><div class="stack">
         <input id="cx-name" type="text" placeholder="Tên khoản (mặt bằng, điện, nước, sửa chữa...)">
         <input id="cx-amt" type="number" min="0" placeholder="Số tiền (VND)">
+        <select id="cx-category"><option value="rent">Mặt bằng</option><option value="maintenance">Bảo trì</option><option value="utilities">Điện nước</option><option value="other">Khác</option></select>
         <select id="cx-type"><option>Cố định hằng tháng</option><option>Phát sinh khác</option></select>
         <button class="btn" data-action="addexp">Lưu khoản chi</button></div></div>
       <div class="card"><h2>Chi phí tháng này</h2><div id="cost-list"></div><div id="cost-empty" class="lbl">Chưa có. Mặt bằng mặc định 0đ.</div></div>
@@ -196,7 +197,7 @@
       <div id="cart-empty" class="lbl">Chưa chọn món.</div>
       <div class="row total-row"><b>Tổng</b><b id="cart-total"></b></div>
       <div class="lbl">Thanh toán chỉ bằng QR – Staff xác nhận sau khi khách chuyển.</div>
-      <button class="btn btn-submit" data-action="submit">Tạo order (chưa thanh toán)</button>
+      <button class="btn btn-submit" data-action="submit">Order</button>
       <button class="btn l" data-action="clear">Xóa giỏ</button>
     </div>
   </section>
@@ -211,7 +212,7 @@
       <div class="lbl" id="pay-timer"></div>
       <button class="btn" data-action="confirmpay">Giả lập: khách đã quét &amp; thanh toán thành công</button>
       <button class="btn l" id="pay-cancel" data-action="cancel">Hủy order</button>
-      <button class="btn l" data-action="closepay">Quay lại (giữ order chưa thanh toán)</button>
+      <button class="btn l" data-action="closepay">Quay lại</button>
     </div>
   </section>
   <section id="pos-queue" class="view barista-wrap"><div class="queue-wrap">
