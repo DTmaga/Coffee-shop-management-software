@@ -14,7 +14,9 @@
     "seed": "node src/db/seed.js",
     "reset": "node src/db/seed.js --reset",
     "backup": "node scripts/backup.js",
-    "owner:reset": "node scripts/reset-owner.js",
+    "owner:reset": "node scripts/reset-owner-default.js",
+    "owner:reset-default": "node scripts/reset-owner-default.js",
+    "owner:recover": "node scripts/reset-owner.js",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
