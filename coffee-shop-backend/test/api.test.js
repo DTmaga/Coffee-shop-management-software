@@ -58,6 +58,17 @@ describe('Auth & phân quyền', () => {
     const r = await call('POST', '/auth/login', { body: { phone: '0900000001', password: 'owner123', mode: 'personal' } });
     assert.equal(r.status, 422);
   });
+  test('Owner đổi mật khẩu mới qua quản lý tài khoản', async () => {
+    const changed = await call('POST', '/users/1/set-password', { token: OWNER, body: { new_password: 'ownerNew123' } });
+    assert.equal(changed.status, 204);
+    const loginNew = await call('POST', '/auth/login', { body: { phone: '0900000001', password: 'ownerNew123', mode: 'work' } });
+    assert.equal(loginNew.status, 200);
+    OWNER = await login('0900000001', 'ownerNew123');
+    const loginOld = await call('POST', '/auth/login', { body: { phone: '0900000001', password: 'owner123', mode: 'work' } });
+    assert.equal(loginOld.status, 401);
+    await call('POST', '/users/1/set-password', { token: loginNew.body.token, body: { new_password: 'owner123' } });
+    OWNER = await login('0900000001', 'owner123');
+  });
   test('Tài khoản 2 vai trò phải chọn position hoặc lấy theo ca hôm nay', async () => {
     const r = await call('POST', '/auth/login', { body: { phone: '0900000004', password: 'both1234', mode: 'work' } });
     assert.equal(r.status, 200);
@@ -81,14 +92,30 @@ describe('Auth & phân quyền', () => {
     const dup = await call('POST', '/users', { token: OWNER, body: { phone: '0911111111', full_name: 'X', roles: ['staff'] } });
     assert.equal(dup.body.error.code, 'DUPLICATE_PHONE');
     const t = (await call('POST', '/auth/login', { body: { phone: '0911111111', password: c.body.temporary_password, mode: 'work' } })).body;
+    assert.equal(c.body.temporary_password, 'staff123');
+    assert.equal(c.body.user.current_pay_rate.amount, 20000);
+    assert.equal(c.body.user.current_pay_rate.pay_type, 'hourly');
     assert.equal(t.must_change_password, true);
     assert.equal((await call('GET', '/menu', { token: t.token })).body.error.code, 'PASSWORD_CHANGE_REQUIRED');
     assert.equal((await call('POST', '/auth/change-password', { token: t.token, body: { current_password: c.body.temporary_password, new_password: 'matkhau123' } })).status, 204);
     assert.equal((await call('GET', '/menu', { token: t.token })).status, 200);
+    const both = await call('POST', '/users', { token: OWNER, body: { phone: '0911111112', full_name: 'Hai vai trò', roles: ['barista', 'staff'], initial_pay_rate: { pay_type: 'monthly', amount: 8000000, effective_from: '2026-11-01' } } });
+    assert.equal(both.status, 201);
+    assert.equal(both.body.temporary_password, 'staff123');
+    assert.deepEqual(both.body.user.roles.sort(), ['barista', 'staff']);
+    const barista = await call('POST', '/users', { token: OWNER, body: { phone: '0911111113', full_name: 'Barista mới', roles: ['barista'], initial_pay_rate: { pay_type: 'monthly', amount: 7500000, effective_from: '2026-11-01' } } });
+    assert.equal(barista.body.temporary_password, 'barista123');
+    const resetBoth = await call('POST', `/users/${both.body.user.id}/reset-password`, { token: OWNER });
+    assert.equal(resetBoth.body.temporary_password, 'staff123');
+    const resetBarista = await call('POST', `/users/${barista.body.user.id}/reset-password`, { token: OWNER });
+    assert.equal(resetBarista.body.temporary_password, 'barista123');
+    assert.equal((await call('PATCH', `/users/${c.body.user.id}`, { token: OWNER, body: { phone: '0911111114', full_name: 'Đã sửa', initial_pay_rate: { pay_type: 'hourly', amount: 22000, effective_from: '2026-11-01' } } })).status, 200);
+    assert.equal(one(`SELECT phone FROM users WHERE id = ?`, c.body.user.id).phone, '0911111114');
+    assert.equal(one(`SELECT amount FROM pay_rates WHERE user_id = ? ORDER BY id DESC LIMIT 1`, c.body.user.id).amount, 22000);
     // khóa ⇒ token mất hiệu lực, đăng nhập bị chặn
     await call('POST', `/users/${c.body.user.id}/lock`, { token: OWNER });
     assert.equal((await call('GET', '/menu', { token: t.token })).status, 401);
-    const l = await call('POST', '/auth/login', { body: { phone: '0911111111', password: 'matkhau123', mode: 'work' } });
+    const l = await call('POST', '/auth/login', { body: { phone: '0911111114', password: 'matkhau123', mode: 'work' } });
     assert.equal(l.body.error.code, 'ACCOUNT_LOCKED');
   });
   test('Quyền theo position: Owner không tạo order, Barista không thấy giá vốn', async () => {

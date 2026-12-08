@@ -129,7 +129,7 @@ r.get('/auth/me', authenticate, h((req, res) => {
 }));
 
 r.post('/auth/change-password', authenticate, h((req, res) => {
-  const b = parse(z.object({ current_password: z.string().min(1), new_password: z.string().min(8, 'Tối thiểu 8 ký tự') }), req.body);
+  const b = parse(z.object({ current_password: z.string().min(1), new_password: z.string().min(6, 'Tối thiểu 6 ký tự') }), req.body);
   const u = one(`SELECT * FROM users WHERE id = ?`, req.auth.userId);
   if (!bcrypt.compareSync(b.current_password, u.password_hash)) {
     throw new AppError(400, 'INVALID_CREDENTIALS', 'Mật khẩu hiện tại không đúng');

@@ -26,7 +26,9 @@ const attendanceEvent = (userId, a) => emit('attendance.updated', { id: a.id, us
 // ============================== Shifts ==============================
 const ShiftInput = z.object({
   user_id: v.id, position: z.enum(['staff', 'barista']), date: v.date, start_time: v.hhmm, end_time: v.hhmm,
-}).refine((s) => s.end_time > s.start_time, { message: 'Giờ kết thúc phải sau giờ bắt đầu (không có ca qua nửa đêm)', path: ['end_time'] });
+}).refine((s) => ['06:00-10:00', '10:00-14:00', '14:00-18:00', '18:00-22:00'].includes(`${s.start_time}-${s.end_time}`), {
+  message: 'Ca làm phải theo khung 4 tiếng: 06–10, 10–14, 14–18 hoặc 18–22', path: ['start_time'],
+});
 
 function checkShift(s, exceptId = 0) {
   const u = one(`SELECT * FROM users WHERE id = ?`, s.user_id);
