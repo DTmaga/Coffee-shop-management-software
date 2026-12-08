@@ -2,10 +2,10 @@
 
 Backend cho đồ án quản lý quán cà phê (Owner / Staff / Barista), bám theo **`openapi.yaml`** (API v1, đủ 96 operation) và tài liệu đặc tả `Coffee_Shop_Management_System.docx`.
 
-- **Stack:** Node.js ≥ 20 · Express 4 · SQLite (better-sqlite3) · zod (validate) · bcryptjs
+- **Stack:** Node.js ≥ 20 · Express 4 · SQLite (better-sqlite3) · zod (validate) · bcryptjs · multer
 - **Base URL API:** `http://localhost:8080/api/v1`
-- **Frontend demo:** nằm riêng trong thư mục `coffee-shop-demo/`.
-- **Test:** 20 test tích hợp end-to-end (`npm test`), đã đối chiếu response với schema OpenAPI
+- **Frontend demo:** nằm riêng trong thư mục `coffee-shop-demo/` (tự phục vụ tại `http://localhost:8080/` khi chạy backend)
+- **Test:** 21 test tích hợp end-to-end (`npm test`), kèm kiểm tra đủ route theo `openapi.yaml`
 
 ## Chạy nhanh
 
@@ -17,9 +17,12 @@ npm install
 npm start            # lần đầu tự tạo data/coffee.db và nạp dữ liệu mẫu
 ```
 
+Sau khi server chạy, mở trình duyệt tại `http://localhost:8080/` để dùng giao diện demo (không mở trực tiếp `coffee-shop-demo/index.html` bằng `file://` vì giao diện gọi API từ backend).
+
 | Lệnh | Tác dụng |
 |---|---|
 | `npm start` / `npm run dev` | Chạy server (dev: tự khởi động lại khi sửa code) |
+| `npm run stop` | Dừng Coffee Shop backend đang chạy trên Windows (không dừng tiến trình khác) |
 | `npm test` | Chạy test tích hợp (DB trong bộ nhớ, không đụng dữ liệu thật) |
 | `npm run reset` | Xóa DB và nạp lại dữ liệu mẫu |
 | `npm run backup` | Sao lưu DB ngay (server cũng tự sao lưu mỗi ngày vào `backups/`, giữ 14 bản) |
@@ -46,18 +49,20 @@ Dữ liệu mẫu khớp với FE demo: 26 nguyên liệu (có lô sắp hết h
 coffee-shop-backend/
   package.json
   package-lock.json
+  openapi.yaml       hợp đồng API v1 (test dùng để kiểm đủ route)
   src/
-  server.js          khởi động, tự seed, tác vụ định kỳ (tự hủy order quá hạn, đánh dấu vắng, backup)
-  app.js             Express app, CORS, định dạng lỗi chung, phục vụ FE + /uploads
-  config.js
-  db/schema.sql      toàn bộ 31 bảng, trigger chặn sửa/xóa audit_logs
-  db/seed.js         dữ liệu mẫu
-  lib/               auth (token, phân quyền theo position), time (UTC+7), validate, audit, events (SSE)
-  services/          nghiệp vụ lõi: inventory (FEFO, giữ chỗ, Sold out), orders, menu, payroll, reports
-  routes/            auth · admin (users, devices, settings, reasons, option-groups) · menu · orders
+    server.js        khởi động, tự seed, tác vụ định kỳ (tự hủy order quá hạn, đánh dấu vắng, backup)
+    app.js           Express app, CORS, định dạng lỗi chung, phục vụ FE + /uploads
+    config.js        đọc cấu hình từ .env (thư mục gốc) và giá trị mặc định
+    db/
+      index.js       kết nối SQLite (WAL, foreign_keys) và helper transaction/query
+      schema.sql     toàn bộ 31 bảng, trigger chặn sửa/xóa audit_logs
+      seed.js        dữ liệu mẫu
+    lib/             auth (token, phân quyền theo position), time (UTC+7), validate, audit, events (SSE)
+    services/        nghiệp vụ lõi: inventory (FEFO, giữ chỗ, Sold out), orders, menu, payroll, reports
+    routes/          auth · admin (users, devices, settings, reasons, option-groups) · menu · orders
                      inventory · hr (shifts, attendance, me, payroll) · reports (expenses, dashboard, audit, SSE)
-  scripts/           backup.js, reset-owner.js
+  scripts/           backup.js, reset-owner.js, stop.js
   test/api.test.js   test tích hợp
-  openapi.yaml       bản sao hợp đồng API (test dùng để kiểm đủ route)
-coffee-shop-demo/    frontend demo tĩnh (tách riêng khỏi backend)
+coffee-shop-demo/    frontend demo tĩnh (index.html, style.css, app.js, images/)
 ```
