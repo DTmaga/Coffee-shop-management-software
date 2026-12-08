@@ -99,8 +99,9 @@ localStorage.removeItem(AUTH_STORAGE_KEY); // Dọn token dùng chung từ phiê
 let authToken = sessionStorage.getItem(AUTH_STORAGE_KEY) || '';
 let authSession = null;
 let backendMenuLoaded = false;
-let hrData = {users: [], shifts: [], attendance: [], expenses: [], payroll: null, dashboard: null, meAttendance: [], mePayroll: null};
+let hrData = {users: [], shifts: [], attendance: [], expenses: [], auditLogs: [], payroll: null, dashboard: null, meAttendance: [], mePayroll: null};
 let shiftFormState = {day: '1', slot: '06:00-10:00', userId: '', position: ''};
+let shiftDeleteMode = false;
 const deviceToken = () => sessionStorage.getItem(DEVICE_TOKEN_KEY) || DEVICE_TOKEN_DEFAULT;
 const localDateTime = value => value ? new Date(value).toLocaleTimeString('vi-VN', {hour:'2-digit', minute:'2-digit', second:'2-digit', timeZone:'Asia/Ho_Chi_Minh'}) : '';
 async function refreshHrData() {
@@ -120,14 +121,28 @@ async function refreshHrData() {
     hrData.myAttendance = [];
     return;
   }
-  const [users, shifts, attendance, expenses, payroll, dashboard, report, daily] = await Promise.all([
-    apiRequest('/users?page=1&page_size=200'), apiRequest('/shifts?from=' + month + '-01&to=' + month + '-31'),
+  const shiftDate = $('#sh-week-date')?.value || today();
+  const [shiftYear, shiftMonth, shiftDay] = shiftDate.split('-').map(Number);
+  const selected = new Date(Date.UTC(shiftYear, shiftMonth - 1, shiftDay));
+  const weekStart = new Date(Date.UTC(shiftYear, shiftMonth - 1, shiftDay - ((selected.getUTCDay() + 6) % 7)));
+  const weekEnd = new Date(weekStart); weekEnd.setUTCDate(weekEnd.getUTCDate() + 6);
+  const isoDate = date => `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+  const [users, shifts, attendance, expenses, payroll, dashboard, report, daily, auditLogs] = await Promise.all([
+    apiRequest('/users?page=1&page_size=200'), apiRequest(`/shifts?from=${isoDate(weekStart)}&to=${isoDate(weekEnd)}`),
     apiRequest('/attendance?page=1&page_size=200&from=' + month + '-01&to=' + month + '-31'),
     apiRequest(`/expenses?month=${month}`), apiRequest(`/payroll/periods/${payMo || month}`), apiRequest('/dashboard'),
     apiRequest(`/reports/months/${month}`), apiRequest(`/reports/daily/${today()}`),
+    apiRequest('/audit-logs?page=1&page_size=200'),
   ]);
   hrData.users = pageRows(users); hrData.shifts = pageRows(shifts); hrData.attendance = pageRows(attendance);
-  hrData.expenses = pageRows(expenses); hrData.payroll = payroll; hrData.dashboard = dashboard; hrData.report = report; hrData.daily = daily;
+  hrData.expenses = pageRows(expenses); hrData.auditLogs = pageRows(auditLogs); hrData.payroll = payroll; hrData.dashboard = dashboard; hrData.report = report; hrData.daily = daily;
+}
+
+async function refreshAuditLogs() {
+  if (!authToken || user?.role !== 'owner' || user.personal) return;
+  const data = await apiRequest('/audit-logs?page=1&page_size=200');
+  hrData.auditLogs = pageRows(data);
+  if (view === 'log' && user?.role === 'owner') render();
 }
 
 async function apiRequest(path, {method = 'GET', body, token = authToken, headers = {}} = {}) {
@@ -220,6 +235,10 @@ async function changePasswordIfRequired(currentPassword) {
 const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const money = n => n.toLocaleString('vi-VN') + 'đ';
+const sizeVolume = code => code === 'M' ? 450 : code === 'L' ? 700 : null;
+const availableSizesOf = it => Array.isArray(it.backendSizes)
+  ? it.backendSizes.map(size => size.size_code)
+  : sizesOf(it);
 const today = () => new Date().toLocaleDateString('sv-SE', {timeZone: 'Asia/Ho_Chi_Minh'});
 const now = () => new Date().toTimeString().slice(0, 5);
 const inv  = id => S.inv.find(i => i.id === id);
@@ -626,18 +645,30 @@ function renderOwner() {
   $('#d-avgrev').textContent = money(summary.avg_daily_revenue || 0);
   $('#d-avgprofit').textContent = money(summary.trading_days ? Math.round(summary.gross_profit / summary.trading_days) : 0);
   $('#d-reqn').textContent = money(summary.net_profit || 0);
-  const att = dashboard?.attendance_today || hrData.attendance;
-  const miss = dashboard?.missing_checkouts || [];
-  $('#d-miss').textContent = miss.length;
-  fill($('#d-hr'), [...att.filter(a => a.date === td).map(a => row(a.user?.full_name || '', `${localDateTime(a.check_in_at)} – ${localDateTime(a.check_out_at) || 'đang làm'}`, a.check_out_at ? 'ok' : 'warn')),
-    ...miss.map(a => row(`${a.user?.full_name || ''} (${a.date})`, 'Thiếu check-out', 'bad'))], $('#d-hr-empty'));
+  const attendanceAlerts = new Map();
+  const allAttendance = [...hrData.attendance, ...(dashboard?.attendance_today || []), ...(dashboard?.missing_checkouts || [])];
+  for (const attendance of allAttendance) {
+    const reasons = [];
+    if (attendance.status === 'absent') reasons.push('Không check-in');
+    else if (attendance.status === 'missing_checkout') reasons.push('Thiếu check-out');
+    if (attendance.check_in_at && attendance.late_minutes > 0) reasons.push(`Check-in trễ ${attendance.late_minutes} phút`);
+    if (attendance.check_out_at && attendance.early_leave_minutes > 0) reasons.push(`Check-out sớm ${attendance.early_leave_minutes} phút`);
+    if (reasons.length) attendanceAlerts.set(attendance.id, {attendance, reasons});
+  }
+  const alertRows = [...attendanceAlerts.values()].map(({attendance, reasons}) =>
+    row(`${attendance.user?.full_name || ''} · ${attendance.date}`, reasons.join(' · '), reasons.some(reason => reason.startsWith('Không check-in') || reason.startsWith('Thiếu check-out')) ? 'bad' : 'warn'));
+  fill($('#d-miss-list'), alertRows, $('#d-miss-empty'));
   const dayReport = hrData.daily || {};
   fill($('#d-eod'), [row('Tổng doanh thu', money(dayReport.revenue || 0)), row('Số đơn', dayReport.order_count || 0), row('Đơn hủy / hoàn', dayReport.cancelled_count || 0), row('Hao hụt', money(dayReport.waste_cost || 0))]);
   fill($('#d-top'), (dashboard?.top_items || []).map(x => row(x.name, `${x.quantity} ly`)), $('#d-top-empty'));
-  fill($('#d-stockst'), S.inv.map(i => row(i.name, `${i.q} ${i.u} · ${STOCK_LABEL[level(i)]}`, level(i))));
+  fill($('#d-stockst'), [...S.inv].sort((a, b) => ({bad: 0, warn: 1, ok: 2}[level(a)] - {bad: 0, warn: 1, ok: 2}[level(b)])).map(i => row(i.name, `${i.q} ${i.u} · ${STOCK_LABEL[level(i)]}`, level(i))));
   fill($('#d-reqs'), (dashboard?.pending_stock_requests || S.reqs.filter(r => !r.st || r.st === 'pending')).map(r => row(r.ingredient_name || r.n, `${r.requested_by?.full_name || r.by || ''} · ${r.created_at ? localDateTime(r.created_at) : r.h || ''}`, 'warn')), $('#d-reqs-empty'));
 
-  fill($('#log-list'), (S.log || []).slice(0, 100).map(x => make('t-move', {tag: 'Log', text: `${x.x} · ${x.by}`, time: x.h})), $('#log-empty'));
+  fill($('#log-list'), (hrData.auditLogs || []).map(entry => make('t-move', {
+    tag: entry.action,
+    text: `${entry.summary}${entry.actor?.full_name ? ` · Thực hiện bởi ${entry.actor.full_name}` : ' · Hệ thống'}`,
+    time: entry.created_at ? localDateTime(entry.created_at) : '',
+  })), $('#log-empty'));
 
   fill($('#att-list'), [...hrData.attendance].reverse().map(a => row(`${a.user?.full_name || ''} · ${a.date}`, `${localDateTime(a.check_in_at) || '—'} – ${localDateTime(a.check_out_at) || '—'} · ${a.status}`, a.status === 'completed' ? 'ok' : 'warn')), $('#att-empty'));
   fill($('#cost-list'), hrData.expenses.map(e => row(`${e.name} (${e.category})`, money(e.amount))), $('#cost-empty'));
@@ -647,7 +678,7 @@ function renderOwner() {
   renderX();
 
   /* Kho */
-  fill($('#inv-body'), S.inv.map(i => {
+  fill($('#inv-body'), [...S.inv].sort((a, b) => ({bad: 0, warn: 1, ok: 2}[level(a)] - {bad: 0, warn: 1, ok: 2}[level(b)])).map(i => {
     const r = make('t-inv', {
       name: i.name, q: `${i.q} ${i.u}`, min: `${i.min} ${i.u}`,
       cost: `${i.cost}đ/${i.u}`, status: STOCK_LABEL[level(i)]
@@ -668,7 +699,10 @@ function renderPos() {
   $$('[data-action="cat"]').forEach(b => b.classList.toggle('on', b.dataset.value === cat));
 
   fill($('#menu-grid'), S.menu.filter(i => cat === 'Tất cả' || i.c === cat).map(i => {
-    const so = soldOut(i), r = make('t-item', {name: i.n, price: money(i.p)}, i.id);
+    const so = soldOut(i);
+    const availableSizes = availableSizesOf(i);
+    const sizeLabel = availableSizes.length ? ` (${availableSizes.join('/')})` : '';
+    const r = make('t-item', {name: `${i.n}${sizeLabel}`, price: money(i.p)}, i.id);
     r.dataset.value = i.id;
     $('img', r).src = imgOf(i);
     if (so) {
@@ -891,11 +925,11 @@ const myAtt = () => (S.att || []).find(a => a.u === user.fullName && a.d === tod
 
 function renderSold() {
   $$('.sold-list').forEach(box => fill(box, S.menu.map(i => {
-    const isManualSoldOut = !!i.backendSoldOut?.is_sold_out || !!i.so;
+    const isManualSoldOut = i.backendSoldOut?.type === 'manual' || !!i.so;
     const isSoldOut = isManualSoldOut || soldOut(i);
-    const st = isManualSoldOut ? `Thủ công${i.so?.reason ? `: ${i.so.reason}` : ''}` : soldOut(i) ? 'Thiếu: ' + missing(i).join(', ') : 'Đang bán';
+    const st = isManualSoldOut ? `Sự cố${i.so?.reason ? `: ${i.so.reason}` : ''}` : soldOut(i) ? 'Đã Sold out' : 'Đang bán';
     const r = make('t-sold', {name: i.n, status: st, btn: isManualSoldOut ? 'Bật lại' : isSoldOut ? 'Đã Sold out' : 'Đặt Sold out'}, i.id);
-    $('.tag', r).classList.add(isManualSoldOut ? 'bad' : soldOut(i) ? 'warn' : 'ok');
+    $('.tag', r).classList.add(isManualSoldOut ? 'issue' : soldOut(i) ? 'warn' : 'ok');
     const name = $('[data-f="name"]', r);
     name.className = 'sold-recipe-trigger';
     name.dataset.action = 'sold-recipe';
@@ -982,7 +1016,7 @@ async function doLogin() {
 
     authToken = data.token;
     sessionStorage.setItem(AUTH_STORAGE_KEY, authToken);
-    if (data.must_change_password || data.user?.must_change_password) {
+    if (data.must_change_password === true || data.user?.must_change_password === true) {
       try {
         await changePasswordIfRequired(password);
       } catch (changeError) {
@@ -1120,10 +1154,15 @@ function act(a, v, el) {
       render();
       return;
     }
-    case 'go': view = v; closeDrawers(); render(); return;
+    case 'go':
+      view = v; closeDrawers(); render();
+      if (v === 'log') refreshAuditLogs().catch(error => console.warn('Không tải được Audit log:', error.message));
+      return;
     case 'change-password': {
       const form = $('#change-password-form');
       form.reset();
+      delete form.dataset.targetUserId;
+      $('#password-current').closest('.field').hidden = false;
       $('#dlg-change-password').showModal();
       closeDrawers();
       return;
@@ -1139,7 +1178,7 @@ function act(a, v, el) {
       (async () => {
         try {
           const result = await apiRequest(`/users/${target.id}/reset-password`, {method:'POST'});
-          window.alert(`Mật khẩu mặc định mới cho ${target.full_name}:\n${result.temporary_password}\n\nNhân viên sẽ cần đổi mật khẩu khi đăng nhập.`);
+          window.alert(`Mật khẩu mặc định mới cho ${target.full_name}:\n${result.temporary_password}\n\nNhân viên có thể đăng nhập ngay bằng mật khẩu này.`);
           toast('Đã đặt lại mật khẩu mặc định.');
         } catch (error) { toast(`Không thể reset mật khẩu: ${error.message}`); }
       })();
@@ -1149,11 +1188,11 @@ function act(a, v, el) {
       const form = $('#change-password-form');
       form.reset();
       form.dataset.targetUserId = $('#dlg-staff-edit').dataset.userId;
-      $('#password-current').closest('.field').hidden = true;
       $('#dlg-change-password').showModal();
       return;
     }
     case 'menu-add': manageMenuItem(); return;
+    case 'menu-item-cancel': $('#dlg-menu-item').close(); return;
     case 'staff-add': manageStaff(); return;
     case 'staff-edit': manageStaff(v); return;
     case 'menu-edit': {
@@ -1162,6 +1201,7 @@ function act(a, v, el) {
       manageMenuItem(selected.apiId);
       return;
     }
+    case 'menu-recipe-add': addMenuRecipeLine(el?.dataset.size); return;
     case 'menu-archive': {
       const selected = item(v);
       if (!selected?.apiId) { toast('Không tìm thấy món trên Backend.'); return; }
@@ -1197,10 +1237,10 @@ function act(a, v, el) {
       const it = item(v);
       optId = +v;
       $('#opt-name').textContent = it.n;
-      $('#opt-size').replaceChildren(...sizesOf(it).map(k => {
+      $('#opt-size').replaceChildren(...availableSizesOf(it).map(k => {
         const apiSize = it.backendSizes?.find(s => s.size_code === k);
         const price = apiSize?.price ?? (k === 'L' ? it.l : it.p);
-        return new Option(`${k} (${money(price)})`, k);
+        return new Option(`${k} (${sizeVolume(k)} ml) · ${money(price)}`, k);
       }));
       $('#opt-sugar').replaceChildren(...SUGAR.map(s => new Option(s)));
       $('#opt-ice').replaceChildren(...ICE.map(s => new Option(s)));
@@ -1289,14 +1329,34 @@ function act(a, v, el) {
         await refreshHrData(); render(); toast('Đã cập nhật trạng thái tài khoản.');
       } catch (error) { toast(`Không thể cập nhật tài khoản: ${error.message}`); } })(); return;
     }
+    case 'toggle-shift-delete':
+      shiftDeleteMode = !shiftDeleteMode;
+      render();
+      return;
+    case 'shift-delete': {
+      if (!shiftDeleteMode) return;
+      const shiftId = v;
+      (async () => {
+        try {
+          await apiRequest(`/shifts/${encodeURIComponent(shiftId)}`, {method:'DELETE'});
+          await refreshHrData();
+          render();
+          toast('Đã xóa nhân viên khỏi ca.');
+        } catch (error) { toast(`Không thể xóa nhân viên khỏi ca: ${error.message}`); }
+      })();
+      return;
+    }
     case 'addshift': {
       const d = $('#sh-week-date').value, day = Number($('#sh-day').value), slot = $('#sh-slot').value, [s, e] = slot.split('-');
       const selectedUser = hrData.users.find(u => String(u.id) === $('#sh-u').value);
       if (!selectedUser?.roles.includes($('#sh-p').value)) { toast('Vị trí không thuộc vai trò của nhân viên đã chọn.'); return; }
       shiftFormState.day = $('#sh-day').value; shiftFormState.slot = slot; shiftFormState.userId = $('#sh-u').value; shiftFormState.position = $('#sh-p').value;
-      const shiftDay = new Date(`${d}T12:00:00`); shiftDay.setDate(shiftDay.getDate() + day - 1);
-      const shiftDateValue = shiftDay.toLocaleDateString('sv-SE');
-      if (d && slot && $('#sh-u').value) { (async () => { try { await apiRequest('/shifts',{method:'POST',body:{user_id:Number($('#sh-u').value),position:$('#sh-p').value,date:shiftDateValue,start_time:s,end_time:e}}); await refreshHrData(); render(); toast('Đã tạo ca làm trên Backend.'); } catch(error) { toast(`Không thể tạo ca: ${error.message}`); } })(); return; }
+      const [year, month, date] = d.split('-').map(Number);
+      const selectedDate = new Date(Date.UTC(year, month - 1, date));
+      const mondayOffset = (selectedDate.getUTCDay() + 6) % 7;
+      const shiftDay = new Date(Date.UTC(year, month - 1, date - mondayOffset + day - 1));
+      const shiftDateValue = `${shiftDay.getUTCFullYear()}-${String(shiftDay.getUTCMonth() + 1).padStart(2, '0')}-${String(shiftDay.getUTCDate()).padStart(2, '0')}`;
+      if (d && slot && $('#sh-u').value) { (async () => { try { await apiRequest('/shifts',{method:'POST',body:{user_id:Number($('#sh-u').value),position:$('#sh-p').value,date:shiftDateValue,start_time:s,end_time:e}}); $('#sh-week-date').value = shiftDateValue; await refreshHrData(); render(); toast(`Đã tạo ca ngày ${shiftDateValue} trên Backend.`); } catch(error) { toast(`Không thể tạo ca: ${error.message}`); } })(); return; }
       break;
     }
     case 'closepay2': {
@@ -1387,7 +1447,7 @@ function act(a, v, el) {
       return;
     case 'soldtoggle': {
       const it = item(v);
-      if (it.backendSoldOut?.is_sold_out) { (async()=>{ try { await apiRequest(`/menu-items/${it.apiId}/manual-sold-out`,{method:'PUT',body:{is_sold_out:false}}); await refreshBackendMenuSafely(); render(); } catch(error) { toast(`Không thể bật lại món: ${error.message}`); } })(); return; }
+      if (it.backendSoldOut?.type === 'manual' || it.so) { (async()=>{ try { await apiRequest(`/menu-items/${it.apiId}/manual-sold-out`,{method:'PUT',body:{is_sold_out:false}}); await loadBackendMenu(); render(); toast(`Đã bật bán lại ${it.n}.`); } catch(error) { toast(`Không thể bật lại món: ${error.message}`); } })(); return; }
       soldId = +v;
       $('#sold-name').textContent = it.n;
       (async()=>{ try { const rows = pageRows(await apiRequest('/reasons?type=sold_out&active_only=true')); if (!rows.length) throw new Error('Backend chưa cấu hình lý do sold-out.');
@@ -1455,17 +1515,19 @@ $('#change-password-form').addEventListener('submit', async e => {
   const currentPassword = $('#password-current').value;
   const newPassword = $('#password-new').value;
   const confirmation = $('#password-confirm').value;
+  const targetUserId = e.currentTarget.dataset.targetUserId;
   if (newPassword.length < 6) { toast('Mật khẩu mới phải có ít nhất 6 ký tự.'); return; }
   if (newPassword !== confirmation) { toast('Hai lần nhập mật khẩu mới không khớp.'); return; }
-  if (newPassword === currentPassword) { toast('Mật khẩu mới phải khác mật khẩu hiện tại.'); return; }
+  if (targetUserId && currentPassword) { toast('Không cần nhập mật khẩu hiện tại khi Owner đặt mật khẩu mới.'); return; }
+  if (!targetUserId && !currentPassword) { toast('Vui lòng nhập mật khẩu hiện tại.'); return; }
+  if (!targetUserId && newPassword === currentPassword) { toast('Mật khẩu mới phải khác mật khẩu hiện tại.'); return; }
   const submit = e.submitter;
   submit.disabled = true;
   try {
-    const targetUserId = e.currentTarget.dataset.targetUserId;
     if (targetUserId) {
       await apiRequest(`/users/${targetUserId}/set-password`, {method:'POST', body:{new_password:newPassword}});
       $('#dlg-staff-edit').close();
-      toast('Đã đổi mật khẩu Owner.');
+      toast('Đã đổi mật khẩu thành công.');
     } else {
       await apiRequest('/auth/change-password', {method:'POST', body:{current_password:currentPassword, new_password:newPassword}});
       toast('Đã đổi mật khẩu thành công.');
@@ -1524,6 +1586,68 @@ $('#staff-add-form').addEventListener('submit', async e => {
     if (result.temporary_password) window.alert(`Tài khoản đã tạo. Mật khẩu mặc định: ${result.temporary_password}`);
     toast('Đã thêm nhân viên.');
   } catch (error) { toast(`Không thể thêm nhân viên: ${error.message}`); }
+});
+
+$('#menu-item-form').addEventListener('submit', async e => {
+  if (e.submitter?.value !== 'save') return;
+  e.preventDefault();
+  const form = e.currentTarget;
+  const itemId = form.dataset.itemId;
+  const name = $('#menu-item-name').value.trim();
+  const categoryId = Number($('#menu-item-category').value);
+  if (!name || name.length > 100 || !Number.isSafeInteger(categoryId) || categoryId <= 0) {
+    toast('Vui lòng nhập tên món và chọn danh mục hợp lệ.');
+    return;
+  }
+  const activeSizes = [
+    ['M', $('#menu-size-m-active').checked],
+    ['L', $('#menu-size-l-active').checked],
+  ].filter(([, active]) => active);
+  if (!activeSizes.length) {
+    toast('Vui lòng chọn ít nhất một size (M hoặc L).');
+    return;
+  }
+  const readSize = (sizeCode, label) => {
+    const priceRaw = $(`#menu-size-${sizeCode.toLowerCase()}-price`).value;
+    if (priceRaw === '') throw new Error(`Vui lòng nhập giá ${label}.`);
+    const price = Number(priceRaw);
+    if (!Number.isSafeInteger(price) || price < 0) throw new Error(`Giá ${label} không hợp lệ.`);
+    const seen = new Set();
+    const recipe = $$(`#menu-size-${sizeCode.toLowerCase()}-recipe .menu-recipe-line`).map(line => {
+      const ingredientId = Number(line.querySelector('select').value);
+      const quantity = Number(line.querySelector('input').value);
+      if (!Number.isSafeInteger(ingredientId) || ingredientId <= 0 || !Number.isSafeInteger(quantity) || quantity <= 0) {
+        throw new Error(`Công thức ${label} cần chọn nguyên liệu và định lượng nguyên dương.`);
+      }
+      if (seen.has(ingredientId)) throw new Error(`Nguyên liệu trong công thức ${label} bị trùng.`);
+      seen.add(ingredientId);
+      return {ingredient_id:ingredientId, quantity};
+    });
+    return {size_code:sizeCode, price, recipe};
+  };
+  let sizes;
+  try {
+    sizes = activeSizes.map(([code]) => readSize(code, `size ${code}`));
+  } catch (error) {
+    toast(error.message);
+    return;
+  }
+  const submit = e.submitter || form.querySelector('[value="save"]');
+  if (submit) submit.disabled = true;
+  try {
+    if (itemId) {
+      await apiRequest(`/menu-items/${itemId}`, {method:'PATCH', body:{name, category_id:categoryId}});
+      await apiRequest(`/menu-items/${itemId}/sizes`, {method:'PUT', body:{sizes}});
+    } else {
+      await apiRequest('/menu-items', {method:'POST', body:{name, category_id:categoryId, sizes}});
+    }
+    $('#dlg-menu-item').close();
+    await refreshBackendMenuSafely();
+    render();
+    toast(itemId ? 'Đã cập nhật món và công thức.' : 'Đã thêm món và công thức.');
+  } catch (error) {
+    toast(`Không thể lưu món: ${error.message}`);
+  } finally { if (submit) submit.disabled = false; }
 });
 
 document.addEventListener('keydown', e => {
@@ -1603,7 +1727,7 @@ $('#dlg-sold').addEventListener('close', e => {
   const it = item(soldId), reason = $('#sold-reason').value;
   (async()=>{ try { if (!it?.apiId) throw new Error('Không tìm thấy mã món Backend.');
     await apiRequest(`/menu-items/${it.apiId}/manual-sold-out`,{method:'PUT',body:{is_sold_out:true,reason_id:Number(reason)}});
-    await refreshBackendMenuSafely(); render(); toast(`Đã cập nhật trạng thái ${it.n} trên Backend.`);
+    await loadBackendMenu(); render(); toast(`Đã cập nhật trạng thái ${it.n} trên Backend.`);
   } catch(error) { toast(`Không thể đặt sold-out: ${error.message}`); } })();
 });
 
@@ -1644,10 +1768,28 @@ setInterval(() => {
 // Khôi phục phiên Backend khi tải lại trang; không còn đăng nhập bằng USERS giả lập.
 restoreAuthSession();
 // Đồng bộ danh sách đơn giữa Staff, Barista và Owner khi các phiên cùng mở.
+let pollingBackendData = false;
 setInterval(async () => {
-  if (user && !user.personal && !document.hidden) {
-    await Promise.all([refreshBackendOrders(), refreshBackendInventory()]);
+  if (!user || user.personal || document.hidden || pollingBackendData) return;
+  const tasks = [];
+  const ownerView = user.role === 'owner';
+  const menuNeeded = view === 'menu' || view === 'pos' || view === 'queue';
+  const inventoryNeeded = view === 'inv' || view === 'queue';
+  const ordersNeeded = ['orders', 'pos', 'queue', 'dash'].includes(view);
+  const hrViews = ['dash', 'staff', 'shift', 'cost', 'att', 'pay', 'log'];
+  if (ordersNeeded) tasks.push(refreshBackendOrders());
+  if (inventoryNeeded) tasks.push(refreshBackendInventory());
+  if (menuNeeded) tasks.push(loadBackendMenu());
+  if (ownerView && hrViews.includes(view)) tasks.push(view === 'log' ? refreshAuditLogs() : refreshHrData());
+  if (!tasks.length) return;
+  pollingBackendData = true;
+  try {
+    await Promise.all(tasks);
     render();
+  } catch (error) {
+    console.warn('Không đồng bộ được dữ liệu màn hình:', error.message);
+  } finally {
+    pollingBackendData = false;
   }
 }, 5000);
 
@@ -1658,11 +1800,18 @@ const tbl = (heads, rows) => `<div class="card"><table><thead><tr>${heads.map(x 
 const STATUS = {unpaid:['Chưa thanh toán','warn'], paid:['Đã thanh toán','warn'], making:['Đang pha','warn'], ready:['Sẵn sàng','ok'], done:['Đã giao','ok'], cancel:['Đã hủy','bad']};
 function renderX() {
   const X = k => $('#x-' + k), mo = today().slice(0, 7);
-  X('menu').innerHTML = `<div class="card menu-toolbar"><div><h2>Quản lý menu và công thức</h2><p class="lbl">Thêm món mới hoặc chỉnh sửa món, giá bán và định lượng nguyên liệu.</p></div><button class="btn" data-action="menu-add">+ Thêm món</button></div>` + tbl(['Ảnh', 'Món', 'Nhóm', 'Giá M / L', 'Recipe (size M)', 'Trạng thái', 'Quản lý'], S.menu.map(i => [
+  X('menu').innerHTML = `<div class="card menu-toolbar"><div><h2>Quản lý menu và công thức</h2><p class="lbl">Thêm món mới hoặc chỉnh sửa món, giá bán và định lượng nguyên liệu.</p></div><button class="btn" data-action="menu-add">+ Thêm món</button></div>` + tbl(['Ảnh', 'Món', 'Nhóm', 'Giá M (450 ml) / L (700 ml)', 'Recipe', 'Trạng thái', 'Quản lý'], S.menu.map(i => [
     `<img class="th" src="${imgOf(i)}" alt=""><br><label class="lbl imgbtn">Đổi ảnh<input type="file" accept="image/*" hidden data-img="${i.id}"></label>${i.img ? ` · <a href="#" class="lbl" data-action="delimg" data-value="${i.id}">Xóa</a>` : ''}`, `<b>${esc(i.n)}</b>`, esc(i.c), `${money(i.p)} / ${i.l ? money(i.l) : '—'}`,
-    esc(Object.entries(i.r).map(([k, v]) => { const ingredient = inv(k); return ingredient ? `${v}${ingredient.u} ${ingredient.name}` : `${v} ${k}`; }).join(', ')),
-    i.so ? tag('Sold out thủ công', 'bad') : soldOut(i) ? tag('Thiếu: ' + missing(i).join(', '), 'warn') : tag('Đang bán', 'ok'),
-    `<div class="menu-actions"><div class="menu-actions-row"><button class="btn l" data-action="menu-edit" data-value="${i.id}">Sửa</button><button class="btn l" data-action="menu-archive" data-value="${i.id}">Lưu trữ</button></div><button class="btn l${(i.backendSoldOut?.type === 'manual' || i.so || soldOut(i)) ? ' sold-out-confirmed' : ''}" data-action="soldtoggle" data-value="${i.id}">${(i.backendSoldOut?.type === 'manual' || i.so || soldOut(i)) ? 'Đã Sold out' : 'Đặt Sold out'}</button></div>`])) +
+    `<div class="menu-recipe-display">${['M', 'L'].map(code => {
+      const size = i.backendSizes?.find(candidate => candidate.size_code === code);
+      // POS menu trả về các size active nhưng không có is_active; sự tồn tại
+      // của size trong backendSizes là đủ để hiển thị recipe ở bảng Owner.
+      if (!size) return '';
+      const recipe = (size.recipe || []).map(line => `${line.quantity}${inv(line.ingredient_id)?.u || ''} ${esc(inv(line.ingredient_id)?.name || line.ingredient_name || line.ingredient_id)}`).join(', ');
+      return `<div><b>Size ${code}:</b> ${recipe || 'Chưa có nguyên liệu'}</div>`;
+    }).join('')}</div>`,
+    i.backendSoldOut?.type === 'manual' || i.so ? tag('Sự cố', 'issue') : soldOut(i) ? tag('Đã Sold out', 'warn') : tag('Đang bán', 'ok'),
+    `<div class="menu-actions"><div class="menu-actions-row"><button class="btn l" data-action="menu-edit" data-value="${i.id}">Sửa</button><button class="btn l" data-action="menu-archive" data-value="${i.id}">Lưu trữ</button></div><button class="btn l${i.backendSoldOut?.type === 'manual' || i.so ? ' sold-out-manual' : soldOut(i) ? ' sold-out-confirmed' : ''}" data-action="soldtoggle" data-value="${i.id}" ${soldOut(i) && i.backendSoldOut?.type !== 'manual' && !i.so ? 'disabled' : ''}>${i.backendSoldOut?.type === 'manual' || i.so ? 'Bật lại' : soldOut(i) ? 'Đã Sold out' : 'Đặt Sold out'}</button></div>`])) +
     `<div class="card"><h2>Tùy chọn</h2><div class="lbl">Size L: recipe ×${SIZES.L.m} (món không có giá L chỉ bán size M)<br>Topping: ${TOPS.map(t => `${t.n} (+${money(t.p)})`).join(' · ')}<br>Mức đường: ${SUGAR.join(', ')} · Mức đá: ${ICE.join(', ')}</div></div>`;
   X('orders').innerHTML = tbl(['#', 'Khách', 'Món', 'Tổng', 'Trạng thái', 'Thanh toán', 'Thời gian', 'Lý do', 'Chi tiết'], [...S.orders].reverse().map(o => [
     o.orderNumber || o.id, esc(o.name || '—'), esc(o.i.map(c => `${c.q}× ${item(c.id)?.n || c.id}`).join(', ')), money(o.t),
@@ -1675,16 +1824,18 @@ function renderX() {
   const eligible = hrData.users.filter(u => u.status === 'active' && u.roles.some(role => ['staff','barista'].includes(role)));
   const opts = eligible.map(u => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('');
   const shiftDate = $('#sh-week-date')?.value || $('#sh-d')?.value || today();
-  const weekStart = new Date(`${shiftDate}T12:00:00`); weekStart.setDate(weekStart.getDate() - weekStart.getDay() + 1);
-  const weekDays = Array.from({length:7}, (_, i) => { const d = new Date(weekStart); d.setDate(d.getDate() + i); return d.toLocaleDateString('sv-SE'); });
+  const [calendarYear, calendarMonth, calendarDate] = shiftDate.split('-').map(Number);
+  const calendarSelected = new Date(Date.UTC(calendarYear, calendarMonth - 1, calendarDate));
+  const weekStart = new Date(Date.UTC(calendarYear, calendarMonth - 1, calendarDate - ((calendarSelected.getUTCDay() + 6) % 7)));
+  const weekDays = Array.from({length:7}, (_, i) => { const d = new Date(weekStart); d.setUTCDate(d.getUTCDate() + i); return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`; });
   const slots = [['06:00','10:00'],['10:00','14:00'],['14:00','18:00'],['18:00','22:00']];
-  const schedule = `<div class="shift-calendar-wrap"><div class="shift-calendar" style="--shift-days:7"><div class="shift-cell shift-time-head">Giờ</div>${weekDays.map(d=>`<div class="shift-cell shift-day-head"><b>${new Date(`${d}T12:00:00`).toLocaleDateString('vi-VN',{weekday:'short'})}</b><span>${d.slice(8)}/${d.slice(5,7)}</span></div>`).join('')}${slots.map(([start,end])=>`<div class="shift-cell shift-time">${start}<br>– ${end}</div>${weekDays.map(d=>{const assigned=hrData.shifts.filter(s=>s.date===d&&s.start_time===start&&s.end_time===end);return `<div class="shift-cell shift-slot">${assigned.map(s=>`<div class="shift-assignment ${s.position==='barista'?'barista':''}"><b>${esc(s.user?.full_name||'')}</b><span>${s.position==='barista'?'Barista':'Staff'}</span></div>`).join('')||'<span class="shift-empty">—</span>'}</div>`}).join('')}`).join('')}</div></div>`;
+  const schedule = `<div class="shift-calendar-wrap"><div class="shift-calendar" style="--shift-days:7"><div class="shift-cell shift-time-head">Giờ</div>${weekDays.map(d=>`<div class="shift-cell shift-day-head"><b>${new Date(`${d}T12:00:00`).toLocaleDateString('vi-VN',{weekday:'short'})}</b><span>${d.slice(8)}/${d.slice(5,7)}</span></div>`).join('')}${slots.map(([start,end])=>`<div class="shift-cell shift-time">${start}<br>– ${end}</div>${weekDays.map(d=>{const assigned=hrData.shifts.filter(s=>s.date===d&&s.start_time===start&&s.end_time===end);return `<div class="shift-cell shift-slot">${assigned.map(s=>`<button type="button" class="shift-assignment ${s.position==='barista'?'barista':''}${shiftDeleteMode?' shift-delete-mode':''}" data-action="shift-delete" data-value="${s.id}" aria-label="${shiftDeleteMode?'Xóa ca của '+esc(s.user?.full_name||''):'Ca của '+esc(s.user?.full_name||'')}"><b>${esc(s.user?.full_name||'')}</b><span>${s.position==='barista'?'Barista':'Staff'}</span></button>`).join('')||'<span class="shift-empty">—</span>'}</div>`}).join('')}`).join('')}</div></div>`;
   const previousUserId = $('#sh-u')?.value || shiftFormState.userId;
   const selectedStaff = eligible.some(u => String(u.id) === previousUserId) ? String(previousUserId) : String(eligible[0]?.id || '');
   const selectedRoles = eligible.find(u => String(u.id) === selectedStaff)?.roles.filter(role => ['staff','barista'].includes(role)) || [];
   if (!selectedRoles.includes(shiftFormState.position)) shiftFormState.position = selectedRoles[0] || '';
   shiftFormState.userId = selectedStaff;
-  X('shift').innerHTML = `<div class="card"><h2>Tạo ca làm</h2><p class="lbl">Mỗi ca 4 tiếng, từ 06:00 đến 22:00. Nhân viên không thể nhận hai ca trùng giờ.</p><div class="shift-form"><label class="field">Thứ<select id="sh-day"><option value="1">Thứ Hai</option><option value="2">Thứ Ba</option><option value="3">Thứ Tư</option><option value="4">Thứ Năm</option><option value="5">Thứ Sáu</option><option value="6">Thứ Bảy</option><option value="7">Chủ nhật</option></select></label><label class="field">Khung giờ<select id="sh-slot"><option value="06:00-10:00">06:00 – 10:00</option><option value="10:00-14:00">10:00 – 14:00</option><option value="14:00-18:00">14:00 – 18:00</option><option value="18:00-22:00">18:00 – 22:00</option></select></label><label class="field">Nhân viên<select id="sh-u">${opts || '<option value="">Chưa có nhân viên hoạt động</option>'}</select></label><label class="field">Vị trí<select id="sh-p">${selectedRoles.map(role=>`<option value="${role}">${role==='barista'?'Barista':'Staff'}</option>`).join('')}</select></label><button class="btn" data-action="addshift" ${eligible.length?'':'disabled'}>+ Tạo ca</button></div></div><div class="card"><div class="row"><div><h2>Lịch phân ca tuần</h2><p class="lbl">Lịch theo tuần của ngày đã chọn</p></div><input id="sh-week-date" type="date" value="${shiftDate}" aria-label="Chọn tuần"></div>${schedule}</div>`;
+  X('shift').innerHTML = `<div class="card"><h2>Tạo ca làm</h2><p class="lbl">Mỗi ca 4 tiếng, từ 06:00 đến 22:00. Nhân viên không thể nhận hai ca trùng giờ.</p><div class="shift-form"><label class="field">Thứ<select id="sh-day"><option value="1">Thứ Hai</option><option value="2">Thứ Ba</option><option value="3">Thứ Tư</option><option value="4">Thứ Năm</option><option value="5">Thứ Sáu</option><option value="6">Thứ Bảy</option><option value="7">Chủ nhật</option></select></label><label class="field">Khung giờ<select id="sh-slot"><option value="06:00-10:00">06:00 – 10:00</option><option value="10:00-14:00">10:00 – 14:00</option><option value="14:00-18:00">14:00 – 18:00</option><option value="18:00-22:00">18:00 – 22:00</option></select></label><label class="field">Nhân viên<select id="sh-u">${opts || '<option value="">Chưa có nhân viên hoạt động</option>'}</select></label><label class="field">Vị trí<select id="sh-p">${selectedRoles.map(role=>`<option value="${role}">${role==='barista'?'Barista':'Staff'}</option>`).join('')}</select></label><button class="btn" data-action="addshift" ${eligible.length?'':'disabled'}>+ Tạo ca</button></div></div><div class="card"><div class="row"><div><h2>Lịch phân ca tuần</h2><p class="lbl">Lịch theo tuần của ngày đã chọn</p></div><div class="shift-calendar-controls"><input id="sh-week-date" type="date" value="${shiftDate}" aria-label="Chọn tuần"><button type="button" class="shift-delete-toggle${shiftDeleteMode?' active':''}" data-action="toggle-shift-delete" aria-label="${shiftDeleteMode?'Thoát chế độ xóa ca':'Bật chế độ xóa người khỏi ca'}" title="${shiftDeleteMode?'Thoát chế độ xóa ca':'Bật chế độ xóa người khỏi ca'}">${shiftDeleteMode?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v6m4-6v6"/></svg>'}</button></div></div>${schedule}</div>`;
   $('#sh-day').value = shiftFormState.day;
   $('#sh-slot').value = shiftFormState.slot;
   $('#sh-u').value = shiftFormState.userId;
@@ -1744,68 +1895,72 @@ async function manageMenuItem(id = null) {
     ]);
     const categories = pageRows(categoriesData).filter(category => category.status === 'active');
     const ingredients = pageRows(ingredientsData);
-    if (!categories.length || !ingredients.length) throw new Error('Cần có danh mục và nguyên liệu đang hoạt động trước khi quản lý món.');
+    if (!categories.length) throw new Error('Cần có ít nhất một danh mục đang hoạt động trước khi quản lý món.');
     const current = id ? await apiRequest(`/menu-items/${id}`) : null;
-    const categoryLabel = categories.map(category => `${category.id}: ${category.name}`).join('\n');
-    const categoryRaw = window.prompt(`Chọn ID danh mục:\n${categoryLabel}`, String(current?.category_id ?? categories[0].id));
-    if (categoryRaw === null) return;
-    const categoryId = Number(categoryRaw);
-    if (!categories.some(category => category.id === categoryId)) throw new Error('ID danh mục không hợp lệ.');
-    const name = window.prompt('Tên món:', current?.name || '');
-    if (name === null) return;
-    if (!name.trim()) throw new Error('Tên món không được để trống.');
-    const ingredientLabel = ingredients.map(ingredient => `${ingredient.id}: ${ingredient.name} (${ingredient.usage_unit})`).join('\n');
-    const sizes = current?.sizes.filter(size => size.is_active) || [{size_code:'M', price:0, recipe:[]}];
-    const nextSizes = [];
-    for (const size of sizes) {
-      const priceRaw = window.prompt(`Giá size ${size.size_code} (VND):`, String(size.price));
-      if (priceRaw === null) return;
-      const price = Number(priceRaw);
-      if (!Number.isSafeInteger(price) || price < 0) throw new Error(`Giá size ${size.size_code} không hợp lệ.`);
-      const recipeDefault = size.recipe.map(line => `${line.ingredient_id}=${line.quantity}`).join(',');
-      const recipeRaw = window.prompt(`Công thức size ${size.size_code} — nhập ID nguyên liệu=số lượng, phân cách bằng dấu phẩy.\n${ingredientLabel}\nĐể trống nếu không dùng nguyên liệu:`, recipeDefault);
-      if (recipeRaw === null) return;
-      const recipe = recipeRaw.trim() ? recipeRaw.split(',').map(pair => {
-        const [ingredientIdRaw, quantityRaw] = pair.trim().split('=');
-        const ingredientId = Number(ingredientIdRaw), quantity = Number(quantityRaw);
-        if (!ingredients.some(ingredient => ingredient.id === ingredientId) || !Number.isFinite(quantity) || quantity <= 0) {
-          throw new Error(`Công thức size ${size.size_code} không hợp lệ: ${pair}`);
-        }
-        return {ingredient_id:ingredientId, quantity};
-      }) : [];
-      nextSizes.push({size_code:size.size_code, price, recipe});
+    const form = $('#menu-item-form');
+    form.reset();
+    form.dataset.itemId = current?.id || '';
+    form.dataset.ingredients = JSON.stringify(ingredients.map(({id: ingredientId, name, usage_unit}) => ({id:ingredientId, name, usage_unit})));
+    $('#menu-item-title').textContent = current ? `Sửa món: ${current.name}` : 'Thêm món';
+    $('#menu-item-name').value = current?.name || '';
+    $('#menu-item-category').replaceChildren(...categories.map(category => new Option(category.name, String(category.id))));
+    $('#menu-item-category').value = String(current?.category_id ?? categories[0].id);
+    const sizeM = current?.sizes.find(size => size.size_code === 'M');
+    const sizeL = current?.sizes.find(size => size.size_code === 'L');
+    const hasSizeM = !!sizeM?.is_active;
+    const hasSizeL = !!sizeL?.is_active;
+    $('#menu-size-m-active').checked = hasSizeM;
+    $('#menu-size-m-price').disabled = !hasSizeM;
+    $('#menu-size-m-price').required = hasSizeM;
+    $('#menu-size-m-price').value = sizeM?.price ?? '';
+    $('#menu-size-l-active').checked = hasSizeL;
+    $('#menu-size-l-price').value = sizeL?.price ?? '';
+    $('#menu-size-l-price').disabled = !hasSizeL;
+    $('#menu-size-l-price').required = hasSizeL;
+    $('[data-action="menu-recipe-add"][data-size="M"]').disabled = !hasSizeM;
+    $('[data-action="menu-recipe-add"][data-size="L"]').disabled = !hasSizeL;
+    for (const [code, size] of [['M', sizeM], ['L', sizeL]]) {
+      const box = $(`#menu-size-${code.toLowerCase()}-recipe`);
+      box.replaceChildren();
+      const enabled = code === 'M' ? hasSizeM : hasSizeL;
+      if (enabled) (size?.recipe || []).forEach(line => addMenuRecipeLine(code, ingredients, line));
     }
-    if (!nextSizes.some(size => size.size_code === 'M')) throw new Error('Món cần có size M đang bán.');
-    if (!nextSizes.some(size => size.size_code === 'L') && window.confirm('Thêm size L không?')) {
-      const priceRaw = window.prompt('Giá size L (VND):');
-      if (priceRaw === null) return;
-      const price = Number(priceRaw);
-      if (!Number.isSafeInteger(price) || price < 0) throw new Error('Giá size L không hợp lệ.');
-      const recipeRaw = window.prompt(`Công thức size L — ID nguyên liệu=số lượng, phân cách bằng dấu phẩy.\n${ingredientLabel}`) || '';
-      const recipe = recipeRaw.trim() ? recipeRaw.split(',').map(pair => {
-        const [ingredientIdRaw, quantityRaw] = pair.trim().split('=');
-        const ingredientId = Number(ingredientIdRaw), quantity = Number(quantityRaw);
-        if (!ingredients.some(ingredient => ingredient.id === ingredientId) || !Number.isFinite(quantity) || quantity <= 0) throw new Error(`Công thức size L không hợp lệ: ${pair}`);
-        return {ingredient_id:ingredientId, quantity};
-      }) : [];
-      nextSizes.push({size_code:'L', price, recipe});
-    }
-    if (current) {
-      await apiRequest(`/menu-items/${id}`, {method:'PATCH', body:{name:name.trim(), category_id:categoryId}});
-      await apiRequest(`/menu-items/${id}/sizes`, {method:'PUT', body:{sizes:nextSizes}});
-    } else {
-      await apiRequest('/menu-items', {method:'POST', body:{name:name.trim(), category_id:categoryId, sizes:nextSizes}});
-    }
-    await refreshBackendMenuSafely();
-    render();
-    toast(current ? 'Đã cập nhật món và công thức.' : 'Đã thêm món và công thức.');
+    for (const code of ['M', 'L']) $(`#menu-size-${code.toLowerCase()}-active`).onchange = () => {
+      const enabled = $(`#menu-size-${code.toLowerCase()}-active`).checked;
+      $(`#menu-size-${code.toLowerCase()}-price`).disabled = !enabled;
+      $(`#menu-size-${code.toLowerCase()}-price`).required = enabled;
+      $(`[data-action="menu-recipe-add"][data-size="${code}"]`).disabled = !enabled;
+      $(`#menu-size-${code.toLowerCase()}-recipe`).querySelectorAll('select, input, button').forEach(control => {
+        control.disabled = !enabled;
+        control.required = enabled && control.matches('select, input');
+      });
+    };
+    $('#dlg-menu-item').showModal();
   } catch (error) { toast(`Không thể lưu món: ${error.message}`); }
+}
+
+function addMenuRecipeLine(sizeCode, ingredients = JSON.parse($('#menu-item-form').dataset.ingredients || '[]'), initial = null) {
+  const box = $(`#menu-size-${String(sizeCode).toLowerCase()}-recipe`);
+  if (!box || !ingredients.length) return;
+  const line = document.createElement('div');
+  line.className = 'menu-recipe-line';
+  const select = document.createElement('select');
+  select.required = true;
+  select.add(new Option('Chọn nguyên liệu', ''));
+  ingredients.forEach(ingredient => select.add(new Option(`${ingredient.name} (${ingredient.usage_unit})`, String(ingredient.id))));
+  const quantity = document.createElement('input');
+  quantity.type = 'number'; quantity.min = '1'; quantity.step = '1'; quantity.required = true; quantity.placeholder = 'Định lượng';
+  const remove = document.createElement('button');
+  remove.type = 'button'; remove.className = 'btn l'; remove.textContent = '×'; remove.setAttribute('aria-label', 'Xóa nguyên liệu'); remove.title = 'Xóa nguyên liệu'; remove.addEventListener('click', () => line.remove());
+  if (initial) { select.value = String(initial.ingredient_id); quantity.value = initial.quantity; }
+  line.append(select, quantity, remove);
+  box.append(line);
 }
 render();
 
 document.addEventListener('change', e => {
   if (e.target.id === 'pay-mo') { payMo = e.target.value; refreshHrData().then(render).catch(error => toast(`Không tải được kỳ lương: ${error.message}`)); }
-  if (e.target.id === 'sh-week-date') render();
+  if (e.target.id === 'sh-week-date') refreshHrData().then(render).catch(error => toast(`Không tải được lịch phân ca: ${error.message}`));
   if (e.target.id === 'sh-day') shiftFormState.day = e.target.value;
   if (e.target.id === 'sh-slot') shiftFormState.slot = e.target.value;
   if (e.target.id === 'sh-p') shiftFormState.position = e.target.value;

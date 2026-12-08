@@ -63,19 +63,18 @@
         <div><h1>Dashboard</h1><div class="lbl" id="d-date"></div></div>
         <div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div>
       </div>
-      <div class="g4">
+      <div class="g4 dashboard-summary">
         <div class="card"><div class="lbl">Doanh thu TB / ngày (tháng này)</div><div class="num" id="d-avgrev"></div><div class="lbl" id="d-avgrev-s"></div></div>
         <div class="card"><div class="lbl">Lợi nhuận gộp TB / ngày</div><div class="num" id="d-avgprofit"></div><div class="lbl" id="d-avgprofit-s">Doanh thu − giá vốn nguyên liệu</div></div>
         <div class="card"><div class="lbl">Net Profit tháng này</div><div class="num" id="d-reqn"></div><div class="lbl" id="d-reqn-s">Gross − chi phí − hao hụt (chưa gồm lương)</div></div>
-        <div class="card"><div class="lbl">Ca thiếu check-out</div><div class="num" id="d-miss"></div><div class="lbl" id="d-miss-s">Ca chưa check-out của các ngày trước</div></div>
       </div>
       <div class="g2e">
         <div class="card"><h2>Báo cáo cuối ngày</h2><div id="d-eod"></div><div id="d-eod-empty" class="lbl"></div></div>
         <div class="card"><h2>Món bán chạy trong tháng</h2><div id="d-top"></div><div id="d-top-empty" class="lbl">Chưa có món nào được bán.</div></div>
       </div>
-      <div class="g2e">
+      <div class="g2e dashboard-ops-row">
         <div class="card"><h2>Tình trạng tồn kho</h2><div id="d-stockst"></div><div id="d-stockst-empty" class="lbl"></div></div>
-        <div class="card"><h2>Lô sắp hết hạn</h2><div id="d-exp"></div><div id="d-exp-empty" class="lbl">Chưa có dữ liệu lô / hạn sử dụng (cần làm chức năng nhập lô).</div></div>
+        <div class="card"><h2>Chấm công: trễ, vắng, chưa checkout</h2><div id="d-miss-list"></div><div id="d-miss-empty" class="lbl">Không có ca cần lưu ý.</div></div>
       </div>
       <div class="g2e">
         <div class="card"><h2>Yêu cầu nhập hàng đang chờ xử lý</h2><div id="d-reqs"></div><div id="d-reqs-empty" class="lbl">Không có yêu cầu.</div></div>
@@ -236,7 +235,7 @@
 <dialog id="dlg-change-password" class="dlg">
   <form method="dialog" class="dlg-box" id="change-password-form">
     <h2>Đổi mật khẩu</h2>
-    <label class="field"><b>Mật khẩu hiện tại</b><input id="password-current" type="password" autocomplete="current-password" required></label>
+    <label class="field"><b>Mật khẩu hiện tại</b><input id="password-current" type="password" autocomplete="current-password"></label>
     <label class="field"><b>Mật khẩu mới (ít nhất 6 ký tự)</b><input id="password-new" type="password" autocomplete="new-password" minlength="6" required></label>
     <label class="field"><b>Xác nhận mật khẩu mới</b><input id="password-confirm" type="password" autocomplete="new-password" minlength="6" required></label>
     <div class="row"><button class="btn l" value="cancel" formnovalidate>Đóng</button><button class="btn" type="submit" value="save">Đổi mật khẩu</button></div>
@@ -266,6 +265,22 @@
     <label class="field"><b>Mức lương mới (VND)</b><input id="staff-edit-pay-amount" type="number" min="0" step="1" required></label>
     <div class="field" id="staff-edit-password-actions"><b>Mật khẩu</b><p class="lbl" id="staff-edit-password-hint">Đổi mật khẩu bằng cách đặt lại về mật khẩu mặc định.</p><button class="btn l" type="button" data-action="staff-edit-reset-password">Reset mật khẩu</button><button class="btn l" type="button" data-action="staff-edit-change-password" hidden>Đổi mật khẩu</button></div>
     <div class="dlg-actions"><button class="btn l" value="cancel" formnovalidate>Hủy</button><button class="btn" value="save">Lưu thay đổi</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-menu-item" class="dlg">
+  <form id="menu-item-form" class="menu-item-form" novalidate>
+    <header class="menu-form-header"><div class="menu-form-kicker">QUẢN LÝ THỰC ĐƠN</div><h2 id="menu-item-title">Thêm món</h2><p>Thiết lập thông tin món, giá bán và công thức theo size.</p></header>
+    <section class="menu-form-section menu-basic-fields"><h3>Thông tin món</h3><div class="menu-basic-grid">
+      <label class="field"><b>Tên món</b><input id="menu-item-name" required maxlength="100" placeholder="Ví dụ: Cà phê sữa"></label>
+      <label class="field"><b>Danh mục</b><select id="menu-item-category" required></select></label>
+    </div></section>
+    <section class="menu-form-section"><div class="menu-section-heading"><div><h3>Giá và công thức</h3><p>Thêm nguyên liệu để khai báo định lượng cho từng size.</p></div></div>
+    <div class="menu-size-fields">
+      <fieldset class="field menu-size menu-size-m"><legend><label><input id="menu-size-m-active" type="checkbox"> <span>Size M <small>450 ml</small></span></label></legend><label class="menu-price-field"><b>Giá bán</b><span class="menu-price-input"><input id="menu-size-m-price" type="number" min="0" step="1" disabled placeholder="0"><span>VND</span></span></label><div class="menu-recipe-heading"><b>Công thức</b><span>Nguyên liệu · định lượng</span></div><div id="menu-size-m-recipe" class="menu-recipe-lines"></div><button type="button" class="btn l menu-add-ingredient" data-action="menu-recipe-add" data-size="M" disabled>＋ Thêm nguyên liệu</button></fieldset>
+      <fieldset class="field menu-size menu-size-l"><legend><label><input id="menu-size-l-active" type="checkbox"> <span>Size L <small>700 ml</small></span></label></legend><label class="menu-price-field"><b>Giá bán</b><span class="menu-price-input"><input id="menu-size-l-price" type="number" min="0" step="1" disabled placeholder="0"><span>VND</span></span></label><div class="menu-recipe-heading"><b>Công thức</b><span>Nguyên liệu · định lượng</span></div><div id="menu-size-l-recipe" class="menu-recipe-lines"></div><button type="button" class="btn l menu-add-ingredient" data-action="menu-recipe-add" data-size="L" disabled>＋ Thêm nguyên liệu</button></fieldset>
+    </div></section>
+    <div class="dlg-actions menu-form-actions"><button type="button" class="btn l" data-action="menu-item-cancel">Hủy</button><button type="submit" class="btn" value="save">Lưu món</button></div>
   </form>
 </dialog>
 
@@ -379,7 +394,7 @@
   <div class="lbl">Order đã thanh toán: hoàn đủ tiền QR thủ công, hệ thống chỉ ghi nhận.</div>
   <div class="dlg-actions"><button class="btn l" value="cancel" formnovalidate>Đóng</button><button class="btn" value="ok">Xác nhận hủy</button></div></form></dialog>
 <dialog id="dlg-opt" class="dlg"><form method="dialog"><h2 id="opt-name"></h2>
-  <label for="opt-size" class="lbl">Size</label><select id="opt-size"></select>
+  <label for="opt-size" class="lbl">Size / dung tích</label><select id="opt-size"></select>
   <div class="lbl">Topping / extra</div><div id="opt-tops" class="stack"></div>
   <label for="opt-sugar" class="lbl">Mức đường</label><select id="opt-sugar"></select>
   <label for="opt-ice" class="lbl">Mức đá</label><select id="opt-ice"></select>
