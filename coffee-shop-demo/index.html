@@ -42,12 +42,11 @@
 <!-- ============ OWNER ============ -->
 <div id="screen-owner" class="app" hidden>
   <aside class="side">
-    <div class="logo">Coffee Shop · Owner</div>
+    <div class="logo">Coffee Shop · Owner Page</div>
     <button class="nav" data-action="go" data-value="dash">Dashboard</button>
     <button class="nav" data-action="go" data-value="menu">Menu &amp; Recipe</button>
     <button class="nav" data-action="go" data-value="orders">Đơn hàng</button>
     <button class="nav" data-action="go" data-value="inv">Kho nguyên liệu</button>
-    <button class="nav" data-action="go" data-value="reqs">Yêu cầu nhập</button>
     <button class="nav" data-action="go" data-value="staff">Nhân viên</button>
     <button class="nav" data-action="go" data-value="shift">Ca làm</button>
     <button class="nav" data-action="go" data-value="cost">Chi phí</button>
@@ -105,7 +104,8 @@
           <h2>Nhập hàng</h2>
           <div class="stack">
             <select id="ni"></select>
-            <input id="nq" type="number" min="1" placeholder="Số lượng nhập">
+            <input id="nq" type="number" min="0.001" step="any" placeholder="Số lượng nhập (đơn vị mua)">
+            <input id="nprice" type="number" min="0" step="any" placeholder="Đơn giá mua (VND / đơn vị mua)">
             <button class="btn" data-action="stockin">Nhập kho</button>
           </div>
           <h2 class="h2-sep">Yêu cầu từ Barista</h2>
@@ -138,7 +138,6 @@
     </section>
 <section data-view="menu" class="view"><div class="top"><h1>Menu &amp; Recipe</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div><div id="x-menu"></div></section>
 <section data-view="orders" class="view"><div class="top"><h1>Đơn hàng</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div><div id="x-orders"></div></section>
-<section data-view="reqs" class="view"><div class="top"><h1>Yêu cầu nhập</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div><div id="x-reqs"></div></section>
 <section data-view="staff" class="view"><div class="top"><h1>Nhân viên</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div><div id="x-staff"></div></section>
 <section data-view="shift" class="view"><div class="top"><h1>Ca làm</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div><div id="x-shift"></div></section>
 <section data-view="pay" class="view"><div class="top"><h1>Lương</h1><div class="userbox"><div class="avatar" data-user-initial></div><div><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div></div></div><div id="x-pay"></div></section>
@@ -234,6 +233,42 @@
   <form method="dialog"><h2 id="order-detail-title">Chi tiết đơn</h2><div id="order-detail-lines"></div><b id="order-detail-total"></b><div class="dlg-actions"><button class="btn l">Đóng</button></div></form>
 </dialog>
 
+<dialog id="dlg-change-password" class="dlg">
+  <form method="dialog" class="dlg-box" id="change-password-form">
+    <h2>Đổi mật khẩu</h2>
+    <label class="field"><b>Mật khẩu hiện tại</b><input id="password-current" type="password" autocomplete="current-password" required></label>
+    <label class="field"><b>Mật khẩu mới (ít nhất 6 ký tự)</b><input id="password-new" type="password" autocomplete="new-password" minlength="6" required></label>
+    <label class="field"><b>Xác nhận mật khẩu mới</b><input id="password-confirm" type="password" autocomplete="new-password" minlength="6" required></label>
+    <div class="row"><button class="btn l" value="cancel" formnovalidate>Đóng</button><button class="btn" type="submit" value="save">Đổi mật khẩu</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-staff-add" class="dlg">
+  <form method="dialog" id="staff-add-form" class="dlg-box">
+    <h2>Thêm nhân viên</h2>
+    <label class="field"><b>Họ tên</b><input id="staff-add-name" required maxlength="100"></label>
+    <label class="field"><b>Số điện thoại</b><input id="staff-add-phone" type="tel" required pattern="0[0-9]{9,10}" maxlength="11" placeholder="0912345678"></label>
+    <fieldset class="field role-checkboxes"><legend><b>Vai trò</b></legend><label><input type="checkbox" name="staff-add-role" value="staff"> Staff</label><label><input type="checkbox" name="staff-add-role" value="barista"> Barista</label></fieldset>
+    <label class="field"><b>Loại lương</b><select id="staff-add-pay-type"><option value="hourly">Theo giờ</option><option value="monthly">Theo tháng</option></select></label>
+    <label class="field"><b>Mức lương (VND)</b><input id="staff-add-pay-amount" type="number" min="0" step="1" required></label>
+    <p class="lbl">Mật khẩu mặc định: staff123 (có vai trò Staff, kể cả chọn cả hai) hoặc barista123 (chỉ Barista). Nhân viên cần đổi mật khẩu khi đăng nhập lần đầu.</p>
+    <div class="dlg-actions"><button class="btn l" value="cancel" formnovalidate>Hủy</button><button class="btn" value="save">Tạo nhân viên</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-staff-edit" class="dlg">
+  <form method="dialog" id="staff-edit-form" class="dlg-box">
+    <h2 id="staff-edit-title">Sửa nhân viên</h2>
+    <label class="field"><b>Họ tên</b><input id="staff-edit-name" required maxlength="100"></label>
+    <label class="field"><b>Số điện thoại</b><input id="staff-edit-phone" type="tel" required pattern="0[0-9]{9,10}" maxlength="11"></label>
+    <fieldset class="field role-checkboxes"><legend><b>Vai trò</b></legend><label><input type="checkbox" name="staff-edit-role" value="staff"> Staff</label><label><input type="checkbox" name="staff-edit-role" value="barista"> Barista</label></fieldset>
+    <label class="field"><b>Loại lương mới</b><select id="staff-edit-pay-type"><option value="hourly">Theo giờ</option><option value="monthly">Theo tháng</option></select></label>
+    <label class="field"><b>Mức lương mới (VND)</b><input id="staff-edit-pay-amount" type="number" min="0" step="1" required></label>
+    <div class="field" id="staff-edit-password-actions"><b>Mật khẩu</b><p class="lbl" id="staff-edit-password-hint">Đổi mật khẩu bằng cách đặt lại về mật khẩu mặc định.</p><button class="btn l" type="button" data-action="staff-edit-reset-password">Reset mật khẩu</button><button class="btn l" type="button" data-action="staff-edit-change-password" hidden>Đổi mật khẩu</button></div>
+    <div class="dlg-actions"><button class="btn l" value="cancel" formnovalidate>Hủy</button><button class="btn" value="save">Lưu thay đổi</button></div>
+  </form>
+</dialog>
+
 <!-- ============ BARISTA ============ -->
 <div id="screen-barista" class="app app-staff" hidden>
   <header class="sbar">
@@ -301,7 +336,7 @@
 
 <div id="screen-me" class="app app-staff" hidden>
   <header class="sbar"><b class="sbar-title">Chấm công &amp; lương của tôi</b>
-    <div class="userbox userbox-right"><div class="userinfo"><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div><div class="avatar" data-user-initial></div></div>
+    <div class="userbox userbox-right"><div class="userinfo"><div class="uname" data-user-name></div><div class="urole" data-user-role></div></div><button class="btn l password-change-trigger" data-action="change-password">Đổi mật khẩu</button><div class="avatar" data-user-initial></div></div>
     <button class="btn l" data-action="logout">Đăng xuất</button></header>
   <section class="view barista-wrap"><div id="x-me"></div></section>
 </div>
@@ -338,9 +373,9 @@
   <div><b class="lbl">Tùy chọn</b><div id="barista-recipe-options" class="lbl"></div></div>
   <div class="dlg-actions"><button class="btn" value="close">Đóng</button></div></form></dialog>
 
-<dialog id="dlg-cancel" class="dlg"><form method="dialog"><h2>Hủy order</h2>
-  <label for="cancel-reason" class="lbl">Lý do (chọn nhanh)</label>
-  <select id="cancel-reason"><option>Khách đổi ý</option><option>Nhập nhầm món</option><option>Hết nguyên liệu</option></select>
+<dialog id="dlg-cancel-backend" class="dlg"><form method="dialog"><h2>Hủy order</h2>
+  <label for="cancel-reason-backend" class="lbl">Lý do (chọn nhanh)</label>
+  <select id="cancel-reason-backend" required><option value="">Đang tải lý do…</option></select>
   <div class="lbl">Order đã thanh toán: hoàn đủ tiền QR thủ công, hệ thống chỉ ghi nhận.</div>
   <div class="dlg-actions"><button class="btn l" value="cancel" formnovalidate>Đóng</button><button class="btn" value="ok">Xác nhận hủy</button></div></form></dialog>
 <dialog id="dlg-opt" class="dlg"><form method="dialog"><h2 id="opt-name"></h2>
