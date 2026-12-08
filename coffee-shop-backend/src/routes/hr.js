@@ -36,8 +36,8 @@ function checkShift(s, exceptId = 0) {
   if (u.status !== 'active') throw E.validation('Tài khoản nhân viên đang bị khóa');
   if (!rolesOf(u.id).includes(s.position)) throw E.validation(`Nhân viên không có vai trò ${s.position}`, { fields: { position: 'Không thuộc roles của nhân viên' } });
   closedGuard(s.date);
-  const overlap = one(`SELECT * FROM shifts WHERE user_id = ? AND date = ? AND id <> ? AND start_time < ? AND end_time > ?`,
-    s.user_id, s.date, exceptId, s.end_time, s.start_time);
+  const overlap = one(`SELECT * FROM shifts WHERE user_id = ? AND date = ? AND id <> ? AND start_time = ? AND end_time = ?`,
+    s.user_id, s.date, exceptId, s.start_time, s.end_time);
   if (overlap) throw E.conflict('SHIFT_OVERLAP', `Trùng ca ${overlap.start_time}–${overlap.end_time} cùng ngày`, { shift_id: overlap.id });
 }
 const getShift = (id) => { const s = one(`SELECT * FROM shifts WHERE id = ?`, id); if (!s) throw E.notFound('Ca làm'); return s; };

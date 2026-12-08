@@ -18,6 +18,26 @@ import { hashPassword, tempPassword } from './auth.js';
 const r = Router();
 const owner = [authenticate, allow('owner')];
 
+// ============================== Audit log ==============================
+r.get('/audit-logs', ...owner, h((req, res) => {
+  const q = v.parse(v.page.extend({ action: z.string().trim().min(1).optional() }), req.query);
+  const w = new Where().if(q.action, 'a.action LIKE ?', `${q.action}%`);
+  res.json(paginate(
+    `SELECT a.*, u.full_name AS actor_name FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id${w.sql}`,
+    w.params, q, 'a.created_at DESC, a.id DESC',
+    (row) => ({
+      id: row.id,
+      created_at: toLocalIso(row.created_at),
+      actor: row.actor_id ? { id: row.actor_id, full_name: row.actor_name || 'Tài khoản đã xóa' } : null,
+      action: row.action,
+      entity_type: row.entity_type,
+      entity_id: row.entity_id,
+      summary: row.summary,
+      details: row.details ? JSON.parse(row.details) : null,
+    }),
+  ));
+}));
+
 // ============================== Users ==============================
 const PayRateInput = z.object({ pay_type: z.enum(['hourly', 'monthly']), amount: v.money, effective_from: v.date });
 const StaffRoles = z.array(z.enum(['staff', 'barista'])).min(1, 'Cần ít nhất 1 vai trò');
@@ -81,7 +101,7 @@ r.post('/users/:id/reset-password', ...owner, h((req, res) => {
   const roles = one(`SELECT group_concat(role) AS roles FROM user_roles WHERE user_id = ?`, id)?.roles?.split(',') ?? [];
   const pw = roles.includes('staff') ? 'staff123' : 'barista123';
   tx(() => {
-    update('users', id, { password_hash: hashPassword(pw), must_change_password: 1, failed_attempts: 0, temp_locked_until: null });
+    update('users', id, { password_hash: hashPassword(pw), must_change_password: 0, failed_attempts: 0, temp_locked_until: null });
     run(`UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`, nowIso(), id);
     audit(req.auth.userId, 'account.reset_password', 'user', id, `Reset mật khẩu ${u.full_name}`);
   });

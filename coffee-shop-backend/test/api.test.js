@@ -48,6 +48,20 @@ let OWNER = await login('0900000001', 'owner123');
 const STAFF = await login('0900000002', 'staff123');
 const BARISTA = await login('0900000003', 'barista123');
 
+describe('Phân ca', () => {
+  test('Nhiều nhân viên có thể làm chung khung giờ; một nhân viên không thể đăng ký trùng ca', async () => {
+    const date = '2026-12-15';
+    const lan = await call('POST', '/shifts', { token: OWNER, body: { user_id: 2, position: 'staff', date, start_time: '06:00', end_time: '10:00' } });
+    assert.equal(lan.status, 201, JSON.stringify(lan.body));
+    const bao = await call('POST', '/shifts', { token: OWNER, body: { user_id: 3, position: 'barista', date, start_time: '06:00', end_time: '10:00' } });
+    assert.equal(bao.status, 201, JSON.stringify(bao.body));
+    const sameStaff = await call('POST', '/shifts', { token: OWNER, body: { user_id: 2, position: 'staff', date, start_time: '06:00', end_time: '10:00' } });
+    assert.equal(sameStaff.status, 409);
+    const nextShift = await call('POST', '/shifts', { token: OWNER, body: { user_id: 2, position: 'staff', date, start_time: '10:00', end_time: '14:00' } });
+    assert.equal(nextShift.status, 201, JSON.stringify(nextShift.body));
+  });
+});
+
 describe('Auth & phân quyền', () => {
   test('Ngày lịch không tồn tại bị từ chối', () => {
     assert.equal(dateSchema.safeParse('2026-02-28').success, true);
@@ -97,7 +111,8 @@ describe('Auth & phân quyền', () => {
     assert.equal(c.body.user.current_pay_rate.pay_type, 'hourly');
     assert.equal(t.must_change_password, true);
     assert.equal((await call('GET', '/menu', { token: t.token })).body.error.code, 'PASSWORD_CHANGE_REQUIRED');
-    assert.equal((await call('POST', '/auth/change-password', { token: t.token, body: { current_password: c.body.temporary_password, new_password: 'matkhau123' } })).status, 204);
+    assert.equal((await call('POST', '/auth/change-password', { token: t.token, body: { current_password: 'sai-mat-khau', new_password: 'abc123' } })).status, 400);
+    assert.equal((await call('POST', '/auth/change-password', { token: t.token, body: { current_password: c.body.temporary_password, new_password: 'abc123' } })).status, 204);
     assert.equal((await call('GET', '/menu', { token: t.token })).status, 200);
     const both = await call('POST', '/users', { token: OWNER, body: { phone: '0911111112', full_name: 'Hai vai trò', roles: ['barista', 'staff'], initial_pay_rate: { pay_type: 'monthly', amount: 8000000, effective_from: '2026-11-01' } } });
     assert.equal(both.status, 201);
@@ -107,15 +122,22 @@ describe('Auth & phân quyền', () => {
     assert.equal(barista.body.temporary_password, 'barista123');
     const resetBoth = await call('POST', `/users/${both.body.user.id}/reset-password`, { token: OWNER });
     assert.equal(resetBoth.body.temporary_password, 'staff123');
+    const loginResetStaff = await call('POST', '/auth/login', { body: { phone: '0911111112', password: resetBoth.body.temporary_password, mode: 'work', position: 'staff' } });
+    assert.equal(loginResetStaff.status, 200);
+    assert.equal(loginResetStaff.body.must_change_password, false);
+    assert.equal((await call('GET', '/menu', { token: loginResetStaff.body.token })).status, 200);
     const resetBarista = await call('POST', `/users/${barista.body.user.id}/reset-password`, { token: OWNER });
     assert.equal(resetBarista.body.temporary_password, 'barista123');
+    const loginResetBarista = await call('POST', '/auth/login', { body: { phone: '0911111113', password: resetBarista.body.temporary_password, mode: 'work', position: 'barista' } });
+    assert.equal(loginResetBarista.status, 200);
+    assert.equal(loginResetBarista.body.must_change_password, false);
     assert.equal((await call('PATCH', `/users/${c.body.user.id}`, { token: OWNER, body: { phone: '0911111114', full_name: 'Đã sửa', initial_pay_rate: { pay_type: 'hourly', amount: 22000, effective_from: '2026-11-01' } } })).status, 200);
     assert.equal(one(`SELECT phone FROM users WHERE id = ?`, c.body.user.id).phone, '0911111114');
     assert.equal(one(`SELECT amount FROM pay_rates WHERE user_id = ? ORDER BY id DESC LIMIT 1`, c.body.user.id).amount, 22000);
     // khóa ⇒ token mất hiệu lực, đăng nhập bị chặn
     await call('POST', `/users/${c.body.user.id}/lock`, { token: OWNER });
     assert.equal((await call('GET', '/menu', { token: t.token })).status, 401);
-    const l = await call('POST', '/auth/login', { body: { phone: '0911111114', password: 'matkhau123', mode: 'work' } });
+    const l = await call('POST', '/auth/login', { body: { phone: '0911111114', password: 'abc123', mode: 'work' } });
     assert.equal(l.body.error.code, 'ACCOUNT_LOCKED');
   });
   test('Quyền theo position: Owner không tạo order, Barista không thấy giá vốn', async () => {
@@ -392,8 +414,13 @@ describe('Báo cáo, audit log, realtime, phủ OpenAPI', () => {
     assert.ok(months.body.some((m) => m.month === '2026-11'));
   });
   test('Audit log không sửa/xóa được', async () => {
-    const logs = await call('GET', '/audit-logs?action=order', { token: OWNER });
+    const logs = await call('GET', '/audit-logs?page=1&page_size=10', { token: OWNER });
+    assert.equal(logs.status, 200);
     assert.ok(logs.body.total > 0);
+    assert.ok(logs.body.items[0].summary);
+    assert.ok('created_at' in logs.body.items[0]);
+    const orderLogs = await call('GET', '/audit-logs?action=order', { token: OWNER });
+    assert.ok(orderLogs.body.items.every((entry) => entry.action.startsWith('order')));
     assert.throws(() => run(`UPDATE audit_logs SET summary = 'x'`), /append-only/);
     assert.throws(() => run(`DELETE FROM audit_logs`), /append-only/);
   });

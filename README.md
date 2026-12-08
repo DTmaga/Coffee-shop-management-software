@@ -5,7 +5,7 @@ Backend cho đồ án quản lý quán cà phê (Owner / Staff / Barista), bám 
 - **Stack:** Node.js ≥ 20 · Express 4 · SQLite (better-sqlite3) · zod (validate) · bcryptjs · multer
 - **Base URL API:** `http://localhost:8080/api/v1`
 - **Frontend demo:** nằm riêng trong thư mục `coffee-shop-demo/` (tự phục vụ tại `http://localhost:8080/` khi chạy backend)
-- **Test:** 21 test tích hợp end-to-end (`npm test`), kèm kiểm tra đủ route theo `openapi.yaml`
+- **Test:** 24 test tích hợp end-to-end (`npm test`), kèm kiểm tra đủ route theo `openapi.yaml`
 
 ## Chạy nhanh
 
@@ -27,7 +27,7 @@ Sau khi server chạy, mở trình duyệt tại `http://localhost:8080/` để 
 | `npm test` | Chạy test tích hợp (DB trong bộ nhớ, không đụng dữ liệu thật) |
 | `npm run reset` | Xóa DB và nạp lại dữ liệu mẫu |
 | `npm run backup` | Sao lưu DB ngay (server cũng tự sao lưu mỗi ngày vào `backups/`, giữ 14 bản) |
-| `npm run owner:reset -- 0900000001` | Khôi phục tài khoản Owner (kênh ngoài hệ thống, chạy trên máy chủ) |
+| `npm run owner:reset` | Đặt lại mật khẩu tài khoản Owner duy nhất về `owner123`; thu hồi các phiên đăng nhập hiện tại |
 
 Biến môi trường (tùy chọn, xem `.env.example`): `PORT`, `DB_FILE`, `UPLOAD_DIR`, `BACKUP_DIR`, `BACKUP_KEEP`, `FRONTEND_DIR`, `CORS_ORIGIN`, `DISABLE_SCHEDULERS`.
 
@@ -63,7 +63,7 @@ coffee-shop-backend/
     services/        nghiệp vụ lõi: inventory (FEFO, giữ chỗ, Sold out), orders, menu, payroll, reports
     routes/          auth · admin (users, devices, settings, reasons, option-groups) · menu · orders
                      inventory · hr (shifts, attendance, me, payroll) · reports (expenses, dashboard, audit, SSE)
-  scripts/           backup.js, reset-owner.js, stop.js
+  scripts/           backup.js, reset-owner-default.js, stop.js
   test/api.test.js   test tích hợp
 coffee-shop-demo/    frontend demo tĩnh (index.html, style.css, app.js, images/)
 ```
