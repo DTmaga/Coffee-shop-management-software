@@ -160,7 +160,7 @@
 <div id="screen-staff" class="app app-staff" hidden>
   <header class="sbar">
     <button class="hb" aria-label="Mở menu" data-action="drawer">
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#2A1F1A" stroke-width="2" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#1C130F" stroke-width="2" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
     </button>
     <b class="sbar-title">Chọn món</b>
     <div class="userbox userbox-right">
@@ -174,12 +174,14 @@
 
   <nav class="drawer" hidden>
     <button data-action="go" data-value="pos">Chọn món</button>
+    <button data-action="orders-menu">Quản lý đơn</button>
     <button data-action="logout">Đăng xuất</button>
   </nav>
 
   <section id="pos-main" class="view pos-wrap">
     <div class="pos-left">
       <div class="pills">
+        <button class="pill" data-action="cat" data-value="Tất cả">Tất cả</button>
         <button class="pill" data-action="cat" data-value="Cà phê">Cà phê</button>
         <button class="pill" data-action="cat" data-value="Cacao">Cacao</button>
         <button class="pill" data-action="cat" data-value="Trà sữa">Trà sữa</button>
@@ -190,6 +192,7 @@
       <div id="menu-grid" class="menu-grid"></div>
     </div>
 
+    <div class="pos-right">
     <div class="card cart">
       <h2>Đơn hàng</h2>
       <input id="cust" type="text" placeholder="Tên khách (ghi trên ly)">
@@ -199,6 +202,8 @@
       <div class="lbl">Thanh toán chỉ bằng QR – Staff xác nhận sau khi khách chuyển.</div>
       <button class="btn btn-submit" data-action="submit">Order</button>
       <button class="btn l" data-action="clear">Xóa giỏ</button>
+    </div>
+    <div class="ready-orders ready-orders-pos"><b>Sẵn sàng giao (<span id="ready-count-pos">0</span>)</b><div id="ready-list-pos" class="ready-list"></div></div>
     </div>
   </section>
   <section id="pos-pay" class="view barista-wrap" hidden>
@@ -216,20 +221,26 @@
     </div>
   </section>
   <section id="pos-queue" class="view barista-wrap"><div class="queue-wrap">
-    <div class="col" data-status="unpaid" data-btn="Mở mã QR thanh toán" data-cancel="1"><b>Chưa thanh toán (<span class="count">0</span>)</b><div class="col-list"></div></div>
-    <div class="col" data-status="paid" data-btn="" data-cancel="1"><b>Đã thanh toán – chờ Barista (<span class="count">0</span>)</b><div class="col-list"></div></div>
-    <div class="col" data-status="ready" data-btn="Gọi tên &amp; giao món"><b>Sẵn sàng giao (<span class="count">0</span>)</b><div class="col-list"></div></div>
+    <div class="col" data-status="unpaid" data-btn="Mở mã QR thanh toán" data-cancel="1" data-staff-hide-unpaid><b>Chưa thanh toán (<span class="count">0</span>)</b><div class="col-list"></div></div>
   </div>
+    <div class="staff-order-columns">
+    <div class="col" data-status="paid" data-btn="" data-cancel="1"><b>Đã thanh toán – chờ Barista (<span class="count">0</span>)</b><div class="col-list"></div></div>
+    <div class="col staff-ready-column"><b>Sẵn sàng giao (<span id="ready-count-queue">0</span>)</b><div id="ready-list-queue" class="ready-list"></div></div>
+    </div>
+    <div class="ready-orders ready-orders-queue"><b>Đơn đã giao (<span id="done-count-pos">0</span>)</b><div id="done-list-pos" class="done-list"></div></div>
   </section>
 </div>
+<dialog id="dlg-order-detail" class="dlg">
+  <form method="dialog"><h2 id="order-detail-title">Chi tiết đơn</h2><div id="order-detail-lines"></div><b id="order-detail-total"></b><div class="dlg-actions"><button class="btn l">Đóng</button></div></form>
+</dialog>
 
 <!-- ============ BARISTA ============ -->
 <div id="screen-barista" class="app app-staff" hidden>
   <header class="sbar">
     <button class="hb" aria-label="Mở menu" data-action="drawer">
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#2A1F1A" stroke-width="2" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#1C130F" stroke-width="2" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
     </button>
-    <b class="sbar-title">Xử lý order</b>
+    <b class="sbar-title">Xử lý đơn</b>
     <div class="userbox userbox-right">
       <div class="userinfo">
         <div class="uname" data-user-name></div>
@@ -257,17 +268,33 @@
         <b>Sẵn sàng – chờ Staff giao (<span class="count">0</span>)</b><div class="col-list"></div>
       </div>
     </div>
+    <button class="waste-fab" data-action="waste" aria-label="Báo hỏng món đang pha" title="Báo hỏng món đang pha">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6m-9 3h12m-10 0 1 14h6l1-14M10 10v6m4-6v6"/><path d="M4 21h16"/></svg>
+    </button>
   </section>
   <section data-view="stock" class="view barista-wrap">
-    <div class="card"><h2>Yêu cầu nhập của tôi</h2><div id="my-reqs" class="stock-list"></div></div>
-    <div class="card"><h2>Menu – Sold out thủ công</h2><div class="sold-list"></div></div>
     <div class="card">
-      <h2>Nguyên liệu còn lại</h2>
-      <div class="stock-tags">
-        <div id="stock-tags" class="stock-list"></div>
-        <button class="btn l" data-action="waste">Báo hỏng</button>
-        <button class="btn l btn-req" data-action="req">Báo Owner cần nhập</button>
+      <h2>Nguyên liệu sắp hết</h2>
+      <div id="stock-low" class="stock-rows"></div>
+      <div id="stock-low-empty" class="lbl">Tất cả nguyên liệu đều đủ.</div>
+    </div>
+    <div class="card">
+      <h2>Yêu cầu nhập của tôi</h2>
+      <div id="my-reqs" class="stock-list"></div>
+      <div id="my-reqs-empty" class="lbl">Chưa có yêu cầu nhập nào.</div>
+    </div>
+    <div class="card">
+      <div class="stock-head">
+        <h2>Nguyên liệu còn lại</h2>
+      <div class="stock-actions" id="stock-request-actions">
+      <button class="btn l" data-action="req" data-mode="start">Báo Owner cần nhập</button>
+        </div>
       </div>
+    <div id="stock-tags" class="stock-rows"></div>
+    </div>
+    <div class="card">
+      <h2>Menu – Sold out thủ công</h2>
+      <div class="sold-list"></div>
     </div>
   </section>
 </div>
@@ -282,28 +309,34 @@
 <!-- ============ HỘP THOẠI ============ -->
 <dialog id="dlg-req" class="dlg">
   <form method="dialog">
-    <h2>Yêu cầu nhập hàng</h2>
-    <label for="req-item" class="lbl">Nguyên liệu cần nhập</label>
-    <select id="req-item"></select>
-    <label for="req-reason" class="lbl">Lý do</label>
+    <h2>Xác nhận báo nhập hàng</h2>
+    <div id="req-selected-items" class="lbl"></div>
+    <label for="req-reason" class="lbl">Lý do cần nhập</label>
     <select id="req-reason"></select>
     <div class="dlg-actions">
-      <button class="btn l" value="cancel" formnovalidate>Hủy</button>
-      <button class="btn" value="ok">Gửi yêu cầu</button>
+      <button class="btn l" value="cancel" formnovalidate>Quay lại chọn</button>
+      <button class="btn" value="ok">Xác nhận gửi</button>
     </div>
   </form>
 </dialog>
 
-<dialog id="dlg-waste" class="dlg"><form method="dialog"><h2>Báo hỏng (hao hụt)</h2>
-  <label for="w-item" class="lbl">Món bị hỏng (size M, không topping)</label><select id="w-item"></select>
-  <label for="w-qty" class="lbl">Số lượng</label><input id="w-qty" type="number" min="1" value="1">
+<dialog id="dlg-waste" class="dlg"><form method="dialog"><h2>Báo hỏng món đang pha</h2>
+  <label for="w-order" class="lbl">Đơn đang pha</label><select id="w-order" required></select>
+  <label for="w-item" class="lbl">Món trong đơn</label><select id="w-item" required></select>
   <label for="w-reason" class="lbl">Lý do</label><select id="w-reason"></select>
-  <div class="lbl">Chỉ lý do "Lỗi pha chế" mới trừ lương Barista.</div>
+  <div class="lbl">Hao hụt sẽ trừ nguyên liệu theo size và topping của món trong đơn. Chỉ lý do "Lỗi pha chế" mới trừ lương Barista.</div>
   <div class="dlg-actions"><button class="btn l" value="cancel" formnovalidate>Hủy</button><button class="btn" value="ok">Ghi hao hụt</button></div></form></dialog>
 <dialog id="dlg-sold" class="dlg"><form method="dialog"><h2>Đặt Sold out thủ công</h2>
   <div class="lbl">Món: <b id="sold-name"></b></div>
   <label for="sold-reason" class="lbl">Lý do</label><select id="sold-reason"></select>
   <div class="dlg-actions"><button class="btn l" value="cancel" formnovalidate>Hủy</button><button class="btn" value="ok">Đặt Sold out</button></div></form></dialog>
+<dialog id="dlg-sold-recipe" class="dlg"><form method="dialog"><h2>Công thức: <span id="sold-recipe-name"></span></h2>
+  <ul id="sold-recipe-list" class="recipe-list"></ul>
+  <div class="dlg-actions"><button class="btn" value="close">Đóng</button></div></form></dialog>
+<dialog id="dlg-barista-recipe" class="dlg"><form method="dialog"><h2>Công thức: <span id="barista-recipe-title"></span></h2>
+  <ul id="barista-recipe-list" class="recipe-list"></ul>
+  <div><b class="lbl">Tùy chọn</b><div id="barista-recipe-options" class="lbl"></div></div>
+  <div class="dlg-actions"><button class="btn" value="close">Đóng</button></div></form></dialog>
 
 <dialog id="dlg-cancel" class="dlg"><form method="dialog"><h2>Hủy order</h2>
   <label for="cancel-reason" class="lbl">Lý do (chọn nhanh)</label>
@@ -364,6 +397,12 @@
 </template>
 <template id="t-stock">
   <span class="tag" data-f="text"></span>
+</template>
+<template id="t-stock-row">
+  <label class="row stock-request-option"><span data-f="name"></span><span class="stock-meta"><b data-f="qty"></b><span class="tag" data-f="status"></span></span></label>
+</template>
+<template id="t-stock-request-row">
+  <label class="row stock-request-option"><span data-f="name"></span><input type="checkbox" data-f-check></label>
 </template>
 <template id="t-cart">
   <div class="row">

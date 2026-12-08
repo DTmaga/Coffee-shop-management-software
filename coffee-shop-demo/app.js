@@ -114,7 +114,8 @@ async function refreshHrData() {
   if (user.role !== 'owner') {
     const shifts = await apiRequest('/shifts');
     hrData.myShifts = shifts;
-    // /me/attendance chỉ được truy cập ở personal mode; không gọi ở work mode.
+    // Attendance history is restricted to personal mode; keep work-mode login
+    // independent from the /me/attendance endpoint.
     hrData.myAttendance = [];
     return;
   }
@@ -186,7 +187,7 @@ async function restoreAuthSession() {
     await refreshBackendOrders();
     await loadInventoryReasons().catch(error => console.warn('Không tải được lý do kho:', error.message));
     await refreshBackendInventory();
-    await refreshHrData();
+    await refreshHrData().catch(error => console.warn('Không tải được dữ liệu nhân sự:', error.message));
     view = user.personal ? 'me' : user.role === 'owner' ? 'dash' : user.role === 'staff' ? 'pos' : 'queue';
   } catch (error) {
     authToken = '';
@@ -256,7 +257,7 @@ async function loadBackendMenu() {
   const localItems = new Map(S.menu.map(i => [i.n, i]));
   S.menu = data.categories.flatMap(category => (category.items || []).map(apiItem => {
     const local = localItems.get(apiItem.name) || {};
-    const sizes = Array.isArray(apiItem.sizes) ? apiItem.sizes : [];
+    const sizes = Array.isArray(apiItem.sizes) ? apiItem.sizes : (apiItem.backendSizes || []);
     const sizeM = sizes.find(s => s.size_code === 'M');
     const sizeL = sizes.find(s => s.size_code === 'L');
     return {
@@ -269,6 +270,7 @@ async function loadBackendMenu() {
       l: sizeL?.price ?? null,
       img: apiItem.image_url || local.img || '',
       r: local.r || {},
+      backendRecipes: Object.fromEntries(sizes.map(size => [size.size_code, size.recipe || []])),
       backendAvailable: apiItem.available !== false,
       backendSizes: sizes,
       backendSoldOut: apiItem.sold_out || null,
@@ -286,6 +288,7 @@ async function loadBackendMenu() {
       n: apiTopping.name,
       p: apiTopping.price,
       r: local.r || {},
+      backendRecipe: apiTopping.recipe || apiTopping.backendRecipe || [],
       available: apiTopping.available !== false,
       backendSoldOut: apiTopping.sold_out || null,
     };
@@ -354,6 +357,54 @@ function mapBackendOrder(order) {
   };
 }
 
+function showBaristaRecipe(line) {
+  const menuItem = item(line.id);
+  if (!menuItem) { toast('Không tìm thấy thông tin món trong menu.'); return; }
+  const ingredients = new Map();
+  const addRecipe = (recipeLines, multiplier = 1) => {
+    (recipeLines || []).forEach(entry => {
+      const ingredientId = Number(entry.ingredient_id);
+      const ingredient = S.inv.find(row => Number(row.backendId) === ingredientId);
+      const key = Number.isFinite(ingredientId) ? `api-${ingredientId}` : entry.ingredient_name;
+      const current = ingredients.get(key) || {name: ingredient?.name || entry.ingredient_name || 'Nguyên liệu', unit: ingredient?.u || '', quantity: 0};
+      current.quantity += Number(entry.quantity || 0) * multiplier;
+      ingredients.set(key, current);
+    });
+  };
+
+  const apiRecipe = menuItem.backendRecipes?.[line.size];
+  if (Array.isArray(apiRecipe)) addRecipe(apiRecipe);
+  else Object.entries(menuItem.r || {}).forEach(([key, quantity]) => {
+    const ingredient = inv(key);
+    const mapKey = ingredient?.backendId ? `api-${ingredient.backendId}` : key;
+    ingredients.set(mapKey, {name: ingredient?.name || key, unit: ingredient?.u || '', quantity: Number(quantity) * (SIZES[line.size]?.m || 1)});
+  });
+
+  (line.tops || []).forEach(topId => {
+    const topping = topOf(topId);
+    if (Array.isArray(topping?.backendRecipe)) addRecipe(topping.backendRecipe);
+    else Object.entries(topping?.r || {}).forEach(([key, quantity]) => {
+      const ingredient = inv(key);
+      const mapKey = ingredient?.backendId ? `api-${ingredient.backendId}` : key;
+      const current = ingredients.get(mapKey) || {name: ingredient?.name || key, unit: ingredient?.u || '', quantity: 0};
+      current.quantity += Number(quantity);
+      ingredients.set(mapKey, current);
+    });
+  });
+
+  const title = `${line.size || 'M'} · ${menuItem.n}`;
+  $('#barista-recipe-title').textContent = title;
+  const rows = [...ingredients.values()].map(ingredient => {
+    const li = document.createElement('li');
+    li.textContent = `${ingredient.quantity}${ingredient.unit ? ` ${ingredient.unit}` : ''} ${ingredient.name}`;
+    return li;
+  });
+  $('#barista-recipe-list').replaceChildren(...(rows.length ? rows : [Object.assign(document.createElement('li'), {textContent: 'Chưa có định lượng công thức cho món này.'})]));
+  const options = [line.sugar ? `Đường ${line.sugar}` : '', line.ice ? `Đá ${line.ice}` : '', line.note ? `Ghi chú: ${line.note}` : ''].filter(Boolean);
+  $('#barista-recipe-options').textContent = options.join(' · ') || 'Không có tùy chọn thêm.';
+  $('#dlg-barista-recipe').showModal();
+}
+
 async function refreshBackendOrders({silent = true} = {}) {
   if (!authToken || !user || user.personal) return;
   try {
@@ -374,6 +425,8 @@ async function refreshBackendOrders({silent = true} = {}) {
 // ---------- Đồng bộ kho và yêu cầu nhập với Backend ----------
 let backendInventoryLoaded = false;
 let inventoryReasons = {adjustment: [], stock_request: [], request_reject: [], waste: []};
+let stockRequestMode = false;
+let selectedStockRequests = new Set();
 const inventoryLocalIds = new Map((D0.inv || []).map(i => [i.name, i.id]));
 
 function pageRows(data) {
@@ -648,7 +701,9 @@ function renderPos() {
 
 /* ---------- Nhân viên: Xử lý order ---------- */
 function renderQueue() {
-  $$('#pos-queue .col, #screen-barista .col').forEach(col => {
+  const staffUnpaidColumn = $('#pos-queue [data-staff-hide-unpaid]');
+  if (staffUnpaidColumn) staffUnpaidColumn.hidden = user?.role === 'staff';
+  $$('#pos-queue .col[data-status], #screen-barista .col[data-status]').forEach(col => {
     const staffPaidQueue = user?.role === 'staff' && col.closest('#pos-queue') && col.dataset.status === 'paid';
     const list = S.orders.filter(o => staffPaidQueue
       ? ['paid', 'making'].includes(o.s)
@@ -656,9 +711,16 @@ function renderQueue() {
     $('.count', col).textContent = list.length;
     fill($('.col-list', col), list.map(o => {
       const r = make('t-order', {id: '#' + (o.orderNumber || o.id) + (o.name ? ' · ' + o.name : ''), time: o.h}, o.id);
-      $('.ord-items', r).replaceChildren(...o.i.map(c => {
+      $('.ord-items', r).replaceChildren(...o.i.map((c, index) => {
         const d = document.createElement('div');
         d.textContent = `${c.q} × ${item(c.id).n} (${desc(c)})`;
+        if (user?.role === 'barista' && o.s === 'making') {
+          d.className = 'barista-recipe-trigger';
+          d.tabIndex = 0;
+          d.setAttribute('role', 'button');
+          d.dataset.action = 'barista-recipe';
+          d.dataset.value = JSON.stringify({orderId: o.id, lineIndex: index});
+        }
         return d;
       }));
       const nb = $('[data-action="next"]', r), cb = $('[data-action="cancel"]', r);
@@ -676,17 +738,67 @@ function renderQueue() {
     fill(list, ready.map(o => {
     const row = document.createElement('div');
     row.className = 'ready-order';
+    const details = document.createElement('div');
+    details.className = 'ready-details';
     const name = document.createElement('button');
     name.className = 'ready-name';
     name.dataset.action = 'order-detail'; name.dataset.value = o.id;
     name.textContent = o.name || `Đơn #${o.orderNumber || o.id}`;
+    const summary = document.createElement('div');
+    summary.className = 'ready-summary';
+    const itemNames = [...new Set(o.i.map(c => item(c.id)?.n || 'Món'))];
+    const shownNames = itemNames.slice(0, 2).map(n => {
+      const quantity = o.i.filter(c => (item(c.id)?.n || 'Món') === n).reduce((sum, c) => sum + Number(c.q || 0), 0);
+      return `${n} ×${quantity}`;
+    });
+    if (itemNames.length > 2) shownNames.push(`+${itemNames.length - 2}`);
+    summary.textContent = shownNames.join(' · ');
+    summary.title = shownNames.join(' · ');
+    details.append(name, summary);
     const delivered = document.createElement('button');
     delivered.className = 'btn'; delivered.dataset.action = 'deliver'; delivered.dataset.value = o.id;
     delivered.textContent = 'Đã giao';
-    row.append(name, delivered);
+    row.append(details, delivered);
     return row;
     }));
   });
+  const doneCount = $('#done-count-pos');
+  const doneList = $('#done-list-pos');
+  if (doneCount && doneList) {
+    const deliveredOrders = S.orders.filter(order => order.s === 'done' && (user?.role !== 'staff' || (order.d || today()) === today()));
+    doneCount.textContent = deliveredOrders.length;
+    const header = document.createElement('div');
+    header.className = 'done-order-row done-order-header';
+    ['#', 'Khách', 'Món', 'Tổng', 'Trạng thái', 'Thanh toán', 'Giờ'].forEach(label => {
+      const cell = document.createElement('span');
+      cell.textContent = label;
+      header.append(cell);
+    });
+    const rows = deliveredOrders.map(order => {
+      const row = document.createElement('div');
+      row.className = 'done-order-row';
+      const name = document.createElement('button');
+      name.className = 'ready-name';
+      name.dataset.action = 'order-detail'; name.dataset.value = order.id;
+      name.textContent = `#${order.orderNumber || order.id}`;
+      const customer = document.createElement('span');
+      customer.textContent = order.name || '—';
+      const summary = document.createElement('span');
+      summary.className = 'done-order-items';
+      summary.textContent = order.i.map(line => `${line.q}× ${item(line.id)?.n || 'Món'}`).join(', ');
+      const total = document.createElement('span');
+      total.textContent = money(order.t);
+      const status = document.createElement('span');
+      status.className = 'tag ok'; status.textContent = 'Đã giao';
+      const payment = document.createElement('span');
+      payment.textContent = `${order.pay || 'QR'}${order.paidBy ? ` · ${order.paidBy}` : ''}`;
+      const time = document.createElement('span');
+      time.textContent = order.h || '—';
+      row.append(name, customer, summary, total, status, payment, time);
+      return row;
+    });
+    doneList.replaceChildren(header, ...rows);
+  }
 }
 
 /* ---------- Barista: hàng đợi + nguyên liệu ---------- */
@@ -698,11 +810,62 @@ function renderBarista() {
   $$('#screen-barista [data-view]').forEach(s => s.hidden = s.dataset.view !== t);
   $$('#screen-barista .tabs .pill').forEach(b => b.classList.toggle('on', b.dataset.value === t));
   renderQueue();
-  fill($('#stock-tags'), S.inv.map(i => {
-    const r = make('t-stock', {text: `${i.name} ${i.q}${i.u}`});
-    r.classList.add(level(i));
+  const rank = {bad: 0, warn: 1, ok: 2};
+  const sortedInv = [...S.inv].sort((a, b) => rank[level(a)] - rank[level(b)]);
+  const makeStockRow = (i, selectable = false) => {
+    const lv = level(i);
+    const r = make('t-stock-row', {name: i.name, qty: `${i.q} ${i.u}`, status: STOCK_LABEL[lv]});
+    $('.tag', r).classList.add(lv);
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.className = 'stock-request-checkbox';
+    checkbox.value = i.backendId || '';
+    checkbox.checked = !!i.backendId && selectedStockRequests.has(String(i.backendId));
+    checkbox.addEventListener('change', () => checkbox.checked ? selectedStockRequests.add(String(i.backendId)) : selectedStockRequests.delete(String(i.backendId)));
+    checkbox.hidden = !selectable || !stockRequestMode || !i.backendId;
+    $('.stock-request-option > [data-f="name"]', r).before(checkbox);
+    if (selectable && i.backendId) r.addEventListener('click', event => {
+      if (!stockRequestMode || event.target === checkbox || checkbox.disabled) return;
+      checkbox.checked = !checkbox.checked;
+      checkbox.dispatchEvent(new Event('change', {bubbles: true}));
+    });
     return r;
-  }));
+  };
+  fill($('#stock-low'), sortedInv.filter(i => level(i) !== 'ok').map(i => makeStockRow(i)), $('#stock-low-empty'));
+  fill($('#stock-tags'), sortedInv.map(i => makeStockRow(i, true)));
+  const stockRequestCard = $('#stock-request-actions')?.closest('.card');
+  const requestList = $('#stock-request-selection');
+  const stockRows = $('#stock-tags');
+  if (stockRows) stockRows.hidden = false;
+  if (requestList) {
+    requestList.hidden = true;
+    const pendingIds = new Set(S.reqs.filter(request => request.st === 'pending').map(request => Number(request.ingredientId)));
+    ['#stock-tags'].forEach(selector => $$('.stock-request-checkbox', $(selector)).forEach(checkbox => {
+      checkbox.hidden = !stockRequestMode || !checkbox.value;
+      const isPending = pendingIds.has(Number(checkbox.value));
+      checkbox.disabled = isPending;
+      if (isPending) {
+        checkbox.checked = false;
+        selectedStockRequests.delete(String(checkbox.value));
+        checkbox.title = 'Đã có yêu cầu nhập đang chờ xử lý';
+      }
+    }));
+  }
+  const requestButton = $('#stock-request-actions [data-action="req"]');
+  if (requestButton) {
+    requestButton.textContent = stockRequestMode ? 'Quay lại' : 'Báo Owner cần nhập';
+    requestButton.dataset.mode = stockRequestMode ? 'cancel' : 'start';
+  }
+  const stockTitle = stockRequestCard?.querySelector('h2');
+  if (stockTitle) stockTitle.textContent = stockRequestMode ? 'Chọn nguyên liệu cần nhập' : 'Nguyên liệu còn lại';
+  let confirmButton = $('#stock-request-actions [data-action="req-confirm"]');
+  if (stockRequestMode && !confirmButton) {
+    confirmButton = document.createElement('button');
+    confirmButton.className = 'btn';
+    confirmButton.dataset.action = 'req-confirm';
+    confirmButton.textContent = 'Xác nhận';
+    $('#stock-request-actions').append(confirmButton);
+  } else if (!stockRequestMode) confirmButton?.remove();
   fill($('#my-reqs'), S.reqs.filter(q => q.by === user.fullName).slice(-6).map(q => {
     const m = {pending: 'Chờ xử lý', done: 'Đã nhập', rejected: 'Bị từ chối'}[q.st || 'pending'];
     const r = make('t-stock', {text: `${q.n}${q.why ? ' (' + q.why + ')' : ''}: ${m}`}); r.classList.add(q.st === 'done' ? 'ok' : q.st === 'rejected' ? 'bad' : 'warn'); return r;
@@ -713,11 +876,35 @@ const myAtt = () => (S.att || []).find(a => a.u === user.fullName && a.d === tod
 
 function renderSold() {
   $$('.sold-list').forEach(box => fill(box, S.menu.map(i => {
-    const st = i.so ? `Thủ công: ${i.so.reason}` : soldOut(i) ? 'Thiếu: ' + missing(i).join(', ') : 'Đang bán';
-    const r = make('t-sold', {name: i.n, status: st, btn: i.so ? 'Bật lại' : 'Đặt Sold out'}, i.id);
-    $('.tag', r).classList.add(i.so ? 'bad' : soldOut(i) ? 'warn' : 'ok');
+    const isManualSoldOut = !!i.backendSoldOut?.is_sold_out || !!i.so;
+    const isSoldOut = isManualSoldOut || soldOut(i);
+    const st = isManualSoldOut ? `Thủ công${i.so?.reason ? `: ${i.so.reason}` : ''}` : soldOut(i) ? 'Thiếu: ' + missing(i).join(', ') : 'Đang bán';
+    const r = make('t-sold', {name: i.n, status: st, btn: isManualSoldOut ? 'Bật lại' : isSoldOut ? 'Đã Sold out' : 'Đặt Sold out'}, i.id);
+    $('.tag', r).classList.add(isManualSoldOut ? 'bad' : soldOut(i) ? 'warn' : 'ok');
+    const name = $('[data-f="name"]', r);
+    name.className = 'sold-recipe-trigger';
+    name.dataset.action = 'sold-recipe';
+    name.dataset.value = i.id;
+    $('[data-action="soldtoggle"]', r).dataset.value = i.id;
+    const actionButton = $('[data-action="soldtoggle"]', r);
+    actionButton.disabled = isSoldOut && !isManualSoldOut;
+    actionButton.classList.toggle('sold-out-confirmed', isSoldOut && !isManualSoldOut);
     return r;
   })));
+}
+
+function showSoldRecipe(id) {
+  const it = item(id);
+  if (!it) return;
+  const lines = Object.entries(it.r || {}).map(([key, quantity]) => {
+    const ingredient = inv(key);
+    return ingredient ? `${quantity}${ingredient.u} ${ingredient.name}` : `${quantity} ${key}`;
+  });
+  $('#sold-recipe-name').textContent = it.n;
+  $('#sold-recipe-list').replaceChildren(...(lines.length
+    ? lines.map(line => { const li = document.createElement('li'); li.textContent = line; return li; })
+    : [Object.assign(document.createElement('li'), {textContent: 'Chưa có công thức cho món này.'})]));
+  $('#dlg-sold-recipe').showModal();
 }
 
 function render() {
@@ -732,6 +919,8 @@ function render() {
   if (user.role === 'staff') {
     renderQueue();
     $('.sbar-title').textContent = view === 'orders' ? 'Quản lý đơn' : 'Chọn món';
+    $('#screen-staff .drawer [data-value="pos"]').classList.toggle('on', view !== 'orders');
+    $('#screen-staff .drawer [data-action="orders-menu"]').classList.toggle('on', view === 'orders');
   }
 }
 
@@ -794,7 +983,7 @@ async function doLogin() {
     await refreshBackendOrders();
     await loadInventoryReasons();
     await refreshBackendInventory({silent:false});
-    await refreshHrData();
+    await refreshHrData().catch(error => console.warn('Không tải được dữ liệu nhân sự:', error.message));
     view = user.personal ? 'me' : user.role === 'owner' ? 'dash' : user.role === 'staff' ? 'pos' : 'queue';
     $('#pw').value = '';
     render();
@@ -1053,7 +1242,7 @@ function act(a, v, el) {
       break;
     }
     case 'checkin': {
-      (async () => { try { const a = (hrData.myAttendance || []).find(x => x.date === today());
+      (async () => { try { const a = (user.personal ? hrData.meAttendance : hrData.myAttendance || []).find(x => x.date === today());
         const endpoint = a && ['in_progress','missing_checkout'].includes(a.status) ? '/attendance/check-out' : '/attendance/check-in';
         await apiRequest(endpoint,{method:'POST',headers:{'X-Device-Token':deviceToken()}});
         await refreshHrData(); render(); toast(endpoint.endsWith('in') ? 'Đã check-in.' : 'Đã check-out.');
@@ -1073,9 +1262,21 @@ function act(a, v, el) {
       (async () => {
         try {
           if (!inventoryReasons.waste.length) await loadInventoryReasons();
-          $('#w-item').replaceChildren(...S.menu.filter(i => i.apiId).map(i => new Option(i.n, i.id)));
+          const makingOrders = S.orders.filter(order => order.s === 'making' && order.backend);
+          if (!makingOrders.length) { toast('Hiện không có đơn Backend nào đang pha để báo hỏng.'); return; }
+          $('#w-order').replaceChildren(...makingOrders.map(order => new Option(`#${order.orderNumber || order.id}${order.name ? ` · ${order.name}` : ''}`, order.id)));
           $('#w-reason').replaceChildren(...inventoryReasons.waste.map(r => new Option(r.label, String(r.id))));
-          $('#w-qty').value = 1;
+          const fillWasteLines = () => {
+            const order = S.orders.find(row => row.id == $('#w-order').value && row.s === 'making');
+            $('#w-item').replaceChildren(...(order?.i || []).map((line, index) => {
+              const menuItem = item(line.id);
+              const toppings = (line.tops || []).map(id => topOf(id)?.n).filter(Boolean);
+              const label = `${line.q} × ${menuItem?.n || 'Món'} (${line.size || 'M'}${toppings.length ? `, +${toppings.join(', +')}` : ''})`;
+              return new Option(label, String(index));
+            }));
+          };
+          $('#w-order').onchange = fillWasteLines;
+          fillWasteLines();
           $('#dlg-waste').showModal();
         } catch (error) { toast(`Không tải được lý do báo hỏng: ${error.message}`); }
       })();
@@ -1093,12 +1294,30 @@ function act(a, v, el) {
       (async () => {
         try {
           if (!inventoryReasons.stock_request.length) await loadInventoryReasons();
-          $('#req-item').replaceChildren(...S.inv.filter(i => i.backendId).map(i => new Option(i.name, i.id)));
-          $('#req-reason').replaceChildren(...inventoryReasons.stock_request.map(r => new Option(r.label, String(r.id))));
-          $('#dlg-req').showModal();
+          if (el?.dataset.mode === 'cancel') {
+            stockRequestMode = false;
+            selectedStockRequests.clear();
+          } else {
+            stockRequestMode = true;
+            selectedStockRequests.clear();
+          }
+          render();
         } catch (error) { toast(`Không tải được danh sách yêu cầu nhập: ${error.message}`); }
       })();
       return;
+    case 'req-confirm': {
+      const selected = [...selectedStockRequests];
+      if (!selected.length) { toast('Chọn ít nhất một nguyên liệu cần nhập.'); return; }
+      (async () => {
+        try {
+          if (!inventoryReasons.stock_request.length) await loadInventoryReasons();
+          $('#req-selected-items').textContent = selected.map(id => inv(id)?.name).filter(Boolean).join(', ');
+          $('#req-reason').replaceChildren(...inventoryReasons.stock_request.map(r => new Option(r.label, String(r.id))));
+          $('#dlg-req').showModal();
+        } catch (error) { toast(`Không tải được lý do yêu cầu nhập: ${error.message}`); }
+      })();
+      return;
+    }
     case 'adj': {
       const i = inv(v);
       adjId = v;
@@ -1115,7 +1334,22 @@ function act(a, v, el) {
 /* ---------- Gắn sự kiện ---------- */
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-action]');
-  if (b && !b.disabled) act(b.dataset.action, b.dataset.value, b);
+  if (b && !b.disabled) {
+    if (b.dataset.action === 'sold-recipe') showSoldRecipe(b.dataset.value);
+    else if (b.dataset.action === 'barista-recipe') {
+      const {orderId, lineIndex} = JSON.parse(b.dataset.value);
+      const order = S.orders.find(row => row.id == orderId);
+      if (order?.s === 'making' && order.i[lineIndex]) showBaristaRecipe(order.i[lineIndex]);
+    }
+    else act(b.dataset.action, b.dataset.value, b);
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-action="barista-recipe"]')) {
+    e.preventDefault();
+    e.target.click();
+  }
 });
 
 document.addEventListener('keydown', e => {
@@ -1134,34 +1368,43 @@ $('#dlg-opt').addEventListener('close', e => {
 });
 /* Barista gửi yêu cầu nhập cho Owner */
 $('#dlg-req').addEventListener('close', e => {
-  if (e.target.returnValue !== 'ok') return;
-  const i = inv($('#req-item').value);
-  if (!i?.backendId) { toast('Không xác định được nguyên liệu Backend.'); return; }
+  if (e.target.returnValue !== 'ok') { stockRequestMode = true; render(); return; }
+  const selected = [...selectedStockRequests].map(id => inv(id)).filter(i => i?.backendId);
+  if (!selected.length) { toast('Chọn ít nhất một nguyên liệu hợp lệ.'); return; }
   (async () => {
     try {
       const rid = Number($('#req-reason').value);
-      await apiRequest('/stock-requests', {method:'POST', body:{ingredient_id:i.backendId, reason_id:rid}});
+      if (selected.some(i => S.reqs.some(request => Number(request.ingredientId) === Number(i.backendId) && request.st === 'pending'))) {
+        throw new Error('Đã có yêu cầu đang chờ xử lý cho một hoặc nhiều nguyên liệu đã chọn.');
+      }
+      for (const i of selected) await apiRequest('/stock-requests', {method:'POST', body:{ingredient_id:i.backendId, reason_id:rid}});
       await refreshBackendInventory();
+      stockRequestMode = false;
+      selectedStockRequests.clear();
       render();
-      toast('Đã gửi yêu cầu nhập hàng lên Backend.');
+      toast(`Đã gửi ${selected.length} yêu cầu nhập hàng lên Backend.`);
     } catch (error) { toast(`Không thể gửi yêu cầu: ${error.message}`); }
   })();
 });
 
 $('#dlg-waste').addEventListener('close', e => {
   if (e.target.returnValue !== 'ok') return;
-  const it = item($('#w-item').value), q = Math.max(1, Number($('#w-qty').value) || 1);
-  if (!it?.apiId) { toast('Không xác định được món trên Backend.'); return; }
+  const order = S.orders.find(row => row.id == $('#w-order').value && row.s === 'making');
+  const line = order?.i[Number($('#w-item').value)];
+  const it = line && item(line.id);
+  if (!order?.backend || !line || !it?.apiId) { toast('Không tìm thấy món thuộc đơn đang pha trên Backend.'); return; }
   (async () => {
     try {
+      const reasonId = Number($('#w-reason').value);
       await apiRequest('/waste', {method:'POST', body:{
-        target_type:'item', menu_item_id:Number(it.apiId), size_code:'M', topping_ids:[], quantity:q,
-        reason_id:Number($('#w-reason').value), note:'Báo hỏng từ giao diện Barista',
+        target_type:'item', menu_item_id:Number(it.apiId), size_code:line.size || 'M',
+        topping_ids:(line.tops || []).map(id => Number(topOf(id)?.apiId)).filter(Number.isFinite), quantity:Number(line.q) || 1,
+        reason_id:reasonId, note:`Báo hỏng từ đơn #${order.orderNumber || order.id}`,
       }});
       await refreshBackendInventory();
       await refreshBackendMenuSafely();
       render();
-      toast(`Đã ghi nhận hao hụt ${q} × ${it.n} trên Backend.`);
+      toast(`Đã ghi nhận hao hụt ${line.q} × ${it.n} theo đơn #${order.orderNumber || order.id}.`);
     } catch (error) { toast(`Không thể ghi hao hụt: ${error.message}`); }
   })();
 });
