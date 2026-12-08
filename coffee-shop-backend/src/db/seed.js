@@ -54,7 +54,7 @@ const TOPPINGS = [['Thạch vải', { tv: 50 }], ['Thạch đào', { td: 50 }], 
 
 const REASONS = {
   cancel: ['Khách đổi ý', 'Khách chờ lâu', 'Nhập sai order', 'Khách muốn đổi món'],
-  waste: [['Lỗi pha chế', true], ['Nguyên liệu hỏng / hết hạn', false], ['Máy hư', false], ['Đổ vỡ khi bưng', false]],
+  waste: [['Lỗi pha chế', true], ['Nguyên liệu hỏng / hết hạn', false], ['Máy hư', false], ['Đổ/vỡ', false]],
   sold_out: ['Máy hư', 'Nguyên liệu hỏng', 'Thiếu nguyên liệu', 'Sự cố khác'],
   adjustment: ['Kiểm kê định kỳ', 'Sổ sách lệch thực tế', 'Nhập sai số lượng'],
   stock_request: ['Sắp hết', 'Đã hết', 'Cần gấp cho ca sau', 'Nguyên liệu hỏng / hết hạn'],
@@ -81,6 +81,7 @@ export function seed() {
         insert('reasons', { type, label, deducts_salary: ded, is_active: 1, sort_order: i });
       });
     }
+    run(`UPDATE reasons SET label = 'Đổ/vỡ' WHERE type = 'waste' AND label = 'Đổ vỡ khi bưng'`);
 
     // Tài khoản demo (không bắt đổi mật khẩu để demo nhanh)
     const users = [

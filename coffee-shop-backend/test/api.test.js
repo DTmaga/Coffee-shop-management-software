@@ -99,6 +99,15 @@ describe('Auth & phân quyền', () => {
     assert.equal((await ingredient(OWNER, 'Sữa tươi')).last_unit_cost, 32);
     assert.equal((await call('GET', '/users', { token: STAFF })).status, 403);
   });
+  test('POS menu exposes active recipe data to Barista without granting menu management access', async () => {
+    const { body, status } = await call('GET', '/menu', { token: BARISTA });
+    assert.equal(status, 200);
+    const item = posItem(body, 'Cà phê đen');
+    assert.ok(item.sizes.some((size) => size.size_code === 'M' && size.recipe.length > 0));
+    assert.ok(body.toppings.every((topping) => Array.isArray(topping.recipe)));
+    assert.equal((await call('GET', '/menu-items', { token: BARISTA })).status, 403);
+    assert.equal((await call('GET', '/toppings', { token: BARISTA })).status, 403);
+  });
 });
 
 describe('Order, giữ chỗ, Sold out, trừ kho FEFO', () => {

@@ -70,11 +70,17 @@ export function posMenu() {
     id: c.id, name: c.name,
     items: all(`SELECT * FROM menu_items WHERE category_id = ? AND status = 'active' ORDER BY id`, c.id).map((m) => {
       const a = itemAvailability(m, snap);
-      return { id: m.id, name: m.name, image_url: m.image_url ?? null, ...a };
+      return {
+        id: m.id, name: m.name, image_url: m.image_url ?? null,
+        ...a,
+        sizes: sizesOf(m.id, { activeOnly: true }).map((s) => ({
+          size_code: s.size_code, price: s.price, recipe: sizeRecipe(s.id),
+        })),
+      };
     }),
   }));
   const toppings = all(`SELECT * FROM toppings WHERE status = 'active' ORDER BY id`).map((t) => ({
-    id: t.id, name: t.name, price: t.price, ...toppingAvailability(t, snap),
+    id: t.id, name: t.name, price: t.price, recipe: toppingRecipe(t.id), ...toppingAvailability(t, snap),
   }));
   const options = all(`SELECT * FROM option_groups ORDER BY code DESC`).map((o) => ({ code: o.code, values: JSON.parse(o.values_json) }));
   return { categories, toppings, options };
