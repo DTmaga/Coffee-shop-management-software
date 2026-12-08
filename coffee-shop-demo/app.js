@@ -84,7 +84,7 @@ S = S || JSON.parse(JSON.stringify(D0));
 const save = () => { try { localStorage.setItem('cs5', JSON.stringify(S)); } catch (e) {} };
 
 /* ---------- Trạng thái giao diện ---------- */
-let payMo = '', payExp = 0, user = null, view = '', cart = [], payId = null, optId = null, pay = 'VietQR', cancelId = null, cat = 'Cà phê', adjId = null, soldId = null;
+let payMo = '', payExp = 0, user = null, view = '', cart = [], payId = null, optId = null, pay = 'VietQR', cancelId = null, cat = 'Tất cả', adjId = null, soldId = null;
 
 /* ---------- Xác thực Backend ---------- */
 const BACKEND_ORIGIN = (location.protocol === 'http:' || location.protocol === 'https:') && location.port === '8080'
@@ -112,8 +112,11 @@ async function refreshHrData() {
     hrData.meShifts = shifts; hrData.meAttendance = attendance; hrData.mePayroll = payroll; return;
   }
   if (user.role !== 'owner') {
-    const [shifts, attendance] = await Promise.all([apiRequest('/shifts'), apiRequest(`/me/attendance?month=${month}`)]);
-    hrData.myShifts = shifts; hrData.myAttendance = attendance; return;
+    const shifts = await apiRequest('/shifts');
+    hrData.myShifts = shifts;
+    // /me/attendance chỉ được truy cập ở personal mode; không gọi ở work mode.
+    hrData.myAttendance = [];
+    return;
   }
   const [users, shifts, attendance, expenses, payroll, dashboard, report, daily] = await Promise.all([
     apiRequest('/users?page=1&page_size=200'), apiRequest('/shifts?from=' + month + '-01&to=' + month + '-31'),
@@ -327,6 +330,7 @@ function mapBackendOrder(order) {
       ice: line.ice || '100%',
       note: line.note || '',
       q: line.quantity,
+      p: Number(line.unit_price ?? line.price ?? 0),
       c: line.unit_cost ?? 0,
       apiLineId: line.id,
     };
@@ -602,7 +606,7 @@ function renderOwner() {
 function renderPos() {
   $$('[data-action="cat"]').forEach(b => b.classList.toggle('on', b.dataset.value === cat));
 
-  fill($('#menu-grid'), S.menu.filter(i => i.c === cat).map(i => {
+  fill($('#menu-grid'), S.menu.filter(i => cat === 'Tất cả' || i.c === cat).map(i => {
     const so = soldOut(i), r = make('t-item', {name: i.n, price: money(i.p)}, i.id);
     r.dataset.value = i.id;
     $('img', r).src = imgOf(i);
@@ -621,7 +625,10 @@ function renderPos() {
   /* Trang thanh toán QR */
   const po = S.orders.find(o => o.id == payId && o.s === 'unpaid');
   if (!po) payId = null;
-  ['#pos-main', '#pos-queue'].forEach(s => $(s).hidden = !!po);
+  const queueVisible = view === 'orders';
+  $('#pos-main').hidden = queueVisible || !!po;
+  $('#pos-queue').hidden = !queueVisible || !!po;
+  $('.ready-orders-pos').hidden = queueVisible || !!po;
   $('#pos-pay').hidden = !po;
   if (po) {
     $('#pay-title').textContent = `Order #${po.orderNumber || po.id}${po.name ? ' · ' + po.name : ''}`;
@@ -641,8 +648,11 @@ function renderPos() {
 
 /* ---------- Nhân viên: Xử lý order ---------- */
 function renderQueue() {
-  $$('.col').forEach(col => {
-    const list = S.orders.filter(o => o.s === col.dataset.status);
+  $$('#pos-queue .col, #screen-barista .col').forEach(col => {
+    const staffPaidQueue = user?.role === 'staff' && col.closest('#pos-queue') && col.dataset.status === 'paid';
+    const list = S.orders.filter(o => staffPaidQueue
+      ? ['paid', 'making'].includes(o.s)
+      : o.s === col.dataset.status);
     $('.count', col).textContent = list.length;
     fill($('.col-list', col), list.map(o => {
       const r = make('t-order', {id: '#' + (o.orderNumber || o.id) + (o.name ? ' · ' + o.name : ''), time: o.h}, o.id);
@@ -657,11 +667,34 @@ function renderQueue() {
       return r;
     }));
   });
+  const ready = S.orders.filter(o => o.s === 'ready');
+  ['pos', 'queue'].forEach(target => {
+    const count = $(`#ready-count-${target}`);
+    const list = $(`#ready-list-${target}`);
+    if (!count || !list) return;
+    count.textContent = ready.length;
+    fill(list, ready.map(o => {
+    const row = document.createElement('div');
+    row.className = 'ready-order';
+    const name = document.createElement('button');
+    name.className = 'ready-name';
+    name.dataset.action = 'order-detail'; name.dataset.value = o.id;
+    name.textContent = o.name || `Đơn #${o.orderNumber || o.id}`;
+    const delivered = document.createElement('button');
+    delivered.className = 'btn'; delivered.dataset.action = 'deliver'; delivered.dataset.value = o.id;
+    delivered.textContent = 'Đã giao';
+    row.append(name, delivered);
+    return row;
+    }));
+  });
 }
 
 /* ---------- Barista: hàng đợi + nguyên liệu ---------- */
 function renderBarista() {
   const t = view === 'stock' ? 'stock' : 'queue';
+  $('#screen-barista .sbar-title').textContent = t === 'stock' ? 'Quản lý kho' : 'Xử lý đơn';
+  $('#screen-barista .drawer [data-value="queue"]').classList.toggle('on', t === 'queue');
+  $('#screen-barista .drawer [data-value="stock"]').classList.toggle('on', t === 'stock');
   $$('#screen-barista [data-view]').forEach(s => s.hidden = s.dataset.view !== t);
   $$('#screen-barista .tabs .pill').forEach(b => b.classList.toggle('on', b.dataset.value === t));
   renderQueue();
@@ -673,7 +706,7 @@ function renderBarista() {
   fill($('#my-reqs'), S.reqs.filter(q => q.by === user.fullName).slice(-6).map(q => {
     const m = {pending: 'Chờ xử lý', done: 'Đã nhập', rejected: 'Bị từ chối'}[q.st || 'pending'];
     const r = make('t-stock', {text: `${q.n}${q.why ? ' (' + q.why + ')' : ''}: ${m}`}); r.classList.add(q.st === 'done' ? 'ok' : q.st === 'rejected' ? 'bad' : 'warn'); return r;
-  }));
+  }), $('#my-reqs-empty'));
 }
 
 const myAtt = () => (S.att || []).find(a => a.u === user.fullName && a.d === today());
@@ -696,7 +729,10 @@ function render() {
   else renderBarista();
   if (user.role === 'barista') renderSold();
   if (user.role !== 'owner') { const a = (hrData.myAttendance || []).find(x => x.date === today()); $$('.checkin').forEach(b => { b.textContent = !a || a.status === 'absent' ? 'Check-in' : ['in_progress','missing_checkout'].includes(a.status) ? 'Check-out' : 'Đã check-out'; b.classList.toggle('on', !!a && ['in_progress','missing_checkout'].includes(a.status)); }); }
-  if (user.role === 'staff') renderQueue();
+  if (user.role === 'staff') {
+    renderQueue();
+    $('.sbar-title').textContent = view === 'orders' ? 'Quản lý đơn' : 'Chọn món';
+  }
 }
 
 /* ---------- Hành động ---------- */
@@ -865,12 +901,33 @@ function act(a, v, el) {
   switch (a) {
     case 'login':  doLogin(); break;
     case 'logout': doLogout(); break;
-    case 'go':     view = v; closeDrawers(); break;
     case 'drawer': {
       const d = $('.drawer', el.closest('.app'));
       d.hidden = !d.hidden;
       return;
     }
+    case 'orders-menu': {
+      view = 'orders';
+      closeDrawers();
+      render();
+      return;
+    }
+    case 'go': view = v; closeDrawers(); render(); return;
+    case 'order-detail': {
+      const o = S.orders.find(x => x.id == v);
+      if (!o) { toast('Không tìm thấy đơn hàng.'); return; }
+      $('#order-detail-title').textContent = `Đơn #${o.orderNumber || o.id}${o.name ? ` · ${o.name}` : ''}`;
+      $('#order-detail-lines').replaceChildren(...o.i.map(line => {
+        const detail = document.createElement('div');
+        const unitPrice = Number(line.p ?? unitP(line));
+        detail.textContent = `${line.q} × ${item(line.id).n} (${desc(line)}) · ${money(unitPrice * Number(line.q || 0))}`;
+        return detail;
+      }));
+      $('#order-detail-total').textContent = `Tổng: ${money(o.t)}`;
+      $('#dlg-order-detail').showModal();
+      return;
+    }
+    case 'deliver': advanceOrder(v); return;
     case 'cat':    cat = v; break;
     case 'pay':    pay = v; break;
     case 'pick': {

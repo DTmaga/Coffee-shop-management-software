@@ -2,6 +2,7 @@ node_modules/
 data/
 uploads/
 backups/
+coffee-shop-backend/logs/
 .env
 .claude
 REVIEW_ISSUES.md

@@ -21,7 +21,8 @@ Sau khi server chạy, mở trình duyệt tại `http://localhost:8080/` để 
 
 | Lệnh | Tác dụng |
 |---|---|
-| `npm start` / `npm run dev` | Chạy server (dev: tự khởi động lại khi sửa code) |
+| `npm start` | Khởi chạy server nền; xem log tại `coffee-shop-backend/logs/server.log` |
+| `npm run dev` | Chạy server trực tiếp, tự khởi động lại khi sửa code (nhấn Ctrl+C để dừng) |
 | `npm run stop` | Dừng Coffee Shop backend đang chạy trên Windows (không dừng tiến trình khác) |
 | `npm test` | Chạy test tích hợp (DB trong bộ nhớ, không đụng dữ liệu thật) |
 | `npm run reset` | Xóa DB và nạp lại dữ liệu mẫu |

@@ -17,6 +17,7 @@ const server = app.listen(config.port, () => {
   console.log('Coffee Shop backend started:');
   console.log(`  API (for integrations): http://localhost:${config.port}/api/v1`);
   console.log(`  Coffee Shop app:        http://localhost:${config.port}/`);
+  if (process.send) process.send({ type: 'started' });
 });
 server.on('error', (error) => {
   if (error.code === 'EADDRINUSE') {
