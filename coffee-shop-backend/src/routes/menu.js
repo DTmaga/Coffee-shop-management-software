@@ -144,6 +144,12 @@ r.put('/menu-items/:id/sizes', ...owner, h((req, res) => {
 // ---------- Ảnh món ----------
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+function removeMenuImage(imageUrl) {
+  if (!imageUrl) return;
+  const filename = path.basename(imageUrl);
+  const imagePath = path.join(config.uploadDir, 'menu', filename);
+  try { fs.unlinkSync(imagePath); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+}
 
 r.post('/menu-items/:id/image', ...owner, (req, res, next) => upload.single('file')(req, res, (err) => {
   if (err) return next(E.validation(err.code === 'LIMIT_FILE_SIZE' ? 'Ảnh tối đa 2 MB' : 'Upload lỗi: ' + err.message));
@@ -159,6 +165,7 @@ r.post('/menu-items/:id/image', ...owner, (req, res, next) => upload.single('fil
   const name = `${id}-${Date.now()}.${ext}`;
   fs.writeFileSync(path.join(dir, name), req.file.buffer);
   update('menu_items', id, { image_url: `/uploads/menu/${name}` });
+  removeMenuImage(m.image_url);
   audit(req.auth.userId, 'menu.image_upload', 'menu_item', id, `Cập nhật ảnh món "${m.name}"`);
   res.json(menuItemOut(getMenuItem(id)));
 }));
@@ -166,6 +173,7 @@ r.post('/menu-items/:id/image', ...owner, (req, res, next) => upload.single('fil
 r.delete('/menu-items/:id/image', ...owner, h((req, res) => {
   const id = v.parse(v.id, req.params.id);
   const m = mustItem(id);
+  removeMenuImage(m.image_url);
   update('menu_items', id, { image_url: null });
   audit(req.auth.userId, 'menu.image_delete', 'menu_item', id, `Xóa ảnh món "${m.name}"`);
   res.status(204).end();

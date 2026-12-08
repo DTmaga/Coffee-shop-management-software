@@ -1,5 +1,6 @@
 // Users, Devices, Settings, Reasons, Option groups
 import { Router } from 'express';
+import { randomInt } from 'node:crypto';
 import { all, insert, one, run, tx, update } from '../db/index.js';
 import { config } from '../config.js';
 import { audit } from '../lib/audit.js';
@@ -16,6 +17,26 @@ import { hashPassword, tempPassword } from './auth.js';
 
 const r = Router();
 const owner = [authenticate, allow('owner')];
+
+// ============================== Audit log ==============================
+r.get('/audit-logs', ...owner, h((req, res) => {
+  const q = v.parse(v.page.extend({ action: z.string().trim().min(1).optional() }), req.query);
+  const w = new Where().if(q.action, 'a.action LIKE ?', `${q.action}%`);
+  res.json(paginate(
+    `SELECT a.*, u.full_name AS actor_name FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id${w.sql}`,
+    w.params, q, 'a.created_at DESC, a.id DESC',
+    (row) => ({
+      id: row.id,
+      created_at: toLocalIso(row.created_at),
+      actor: row.actor_id ? { id: row.actor_id, full_name: row.actor_name || 'Tài khoản đã xóa' } : null,
+      action: row.action,
+      entity_type: row.entity_type,
+      entity_id: row.entity_id,
+      summary: row.summary,
+      details: row.details ? JSON.parse(row.details) : null,
+    }),
+  ));
+}));
 
 // ============================== Users ==============================
 const PayRateInput = z.object({ pay_type: z.enum(['hourly', 'monthly']), amount: v.money, effective_from: v.date });
@@ -37,7 +58,8 @@ r.post('/users', ...owner, h((req, res) => {
     full_name: z.string().trim().min(1).max(100), roles: StaffRoles, initial_pay_rate: PayRateInput.optional(),
   }), req.body);
   if (one(`SELECT 1 FROM users WHERE phone = ?`, b.phone)) throw E.conflict('DUPLICATE_PHONE', 'Số điện thoại đã được dùng');
-  const pw = tempPassword();
+  if (!b.initial_pay_rate) throw E.validation('Cần nhập mức lương ban đầu');
+  const pw = b.roles.includes('staff') ? 'staff123' : 'barista123';
   const id = tx(() => {
     const id = insert('users', { phone: b.phone, full_name: b.full_name, password_hash: hashPassword(pw), must_change_password: 1, created_at: nowIso() });
     for (const role of new Set(b.roles)) insert('user_roles', { user_id: id, role });
@@ -53,13 +75,19 @@ r.get('/users/:id', ...owner, h((req, res) => res.json(userOut(getUser(v.parse(v
 r.patch('/users/:id', ...owner, h((req, res) => {
   const id = v.parse(v.id, req.params.id);
   const u = getUser(id);
-  const b = v.parse(z.object({ full_name: z.string().trim().min(1).max(100).optional(), roles: StaffRoles.optional() }), req.body);
+  const b = v.parse(z.object({ phone: z.string().trim().regex(/^0\d{9,10}$/, 'Số điện thoại không hợp lệ').optional(), full_name: z.string().trim().min(1).max(100).optional(), roles: StaffRoles.optional(), initial_pay_rate: PayRateInput.optional() }), req.body);
+  if (b.phone && b.phone !== u.phone && one(`SELECT 1 FROM users WHERE phone = ? AND id != ?`, b.phone, id)) throw E.conflict('DUPLICATE_PHONE', 'Số điện thoại đã được dùng');
   if (b.roles && isOwnerUser(id)) throw E.validation('Không đổi vai trò của tài khoản Owner');
   tx(() => {
     if (b.full_name) update('users', id, { full_name: b.full_name });
+    if (b.phone) update('users', id, { phone: b.phone });
     if (b.roles) {
       run(`DELETE FROM user_roles WHERE user_id = ?`, id);
       for (const role of new Set(b.roles)) insert('user_roles', { user_id: id, role });
+    }
+    if (b.initial_pay_rate) {
+      if (isClosed(b.initial_pay_rate.effective_from.slice(0, 7))) throw E.conflict('PAYROLL_PERIOD_CLOSED', `Kỳ lương ${b.initial_pay_rate.effective_from.slice(0, 7)} đã chốt, chọn ngày hiệu lực ở kỳ đang mở`);
+      insert('pay_rates', { user_id: id, ...b.initial_pay_rate, created_at: nowIso() });
     }
     audit(req.auth.userId, 'account.update', 'user', id, `Sửa tài khoản ${u.full_name}`, b);
   });
@@ -70,13 +98,27 @@ r.post('/users/:id/reset-password', ...owner, h((req, res) => {
   const id = v.parse(v.id, req.params.id);
   const u = getUser(id);
   if (id === req.auth.userId) throw E.validation('Owner đổi mật khẩu của mình qua /auth/change-password');
-  const pw = tempPassword();
+  const roles = one(`SELECT group_concat(role) AS roles FROM user_roles WHERE user_id = ?`, id)?.roles?.split(',') ?? [];
+  const pw = roles.includes('staff') ? 'staff123' : 'barista123';
   tx(() => {
-    update('users', id, { password_hash: hashPassword(pw), must_change_password: 1, failed_attempts: 0, temp_locked_until: null });
+    update('users', id, { password_hash: hashPassword(pw), must_change_password: 0, failed_attempts: 0, temp_locked_until: null });
     run(`UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`, nowIso(), id);
     audit(req.auth.userId, 'account.reset_password', 'user', id, `Reset mật khẩu ${u.full_name}`);
   });
   res.json({ temporary_password: pw });
+}));
+
+r.post('/users/:id/set-password', ...owner, h((req, res) => {
+  const id = v.parse(v.id, req.params.id);
+  const u = getUser(id);
+  if (!isOwnerUser(id) || id !== req.auth.userId) throw E.validation('Chỉ được đổi mật khẩu của tài khoản Owner đang đăng nhập');
+  const b = v.parse(z.object({ new_password: z.string().min(6, 'Tối thiểu 6 ký tự').max(100) }), req.body);
+  tx(() => {
+    update('users', id, { password_hash: hashPassword(b.new_password), must_change_password: 0, failed_attempts: 0, temp_locked_until: null });
+    run(`UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`, nowIso(), id);
+    audit(req.auth.userId, 'account.change_password', 'user', id, `Owner đổi mật khẩu ${u.full_name}`);
+  });
+  res.status(204).end();
 }));
 
 for (const [path, status, label] of [['lock', 'locked', 'Khóa'], ['unlock', 'active', 'Mở khóa']]) {
@@ -112,7 +154,7 @@ r.post('/users/:id/pay-rates', ...owner, h((req, res) => {
 
 // ============================== Devices ==============================
 const deviceOut = (d) => ({ id: d.id, name: d.name, status: d.status, last_seen_at: toLocalIso(d.last_seen_at), created_at: toLocalIso(d.created_at) });
-const activationCode = () => String(Math.floor(100000 + Math.random() * 900000));
+const activationCode = () => String(randomInt(100000, 1000000));
 
 r.get('/devices', ...owner, h((_req, res) => res.json(all(`SELECT * FROM devices ORDER BY id`).map(deviceOut))));
 
@@ -157,7 +199,7 @@ r.get('/settings', authenticate, allow('owner', 'staff', 'barista'), h((_req, re
 r.put('/settings', ...owner, h((req, res) => {
   const b = v.parse(SettingsSchema, req.body);
   const old = getSetting('general');
-  const val = { ...b, bank: b.bank ?? old.bank ?? null };
+  const val = { ...b, bank: b.bank === undefined ? (old.bank ?? null) : b.bank };
   run(`INSERT OR REPLACE INTO settings (key, value) VALUES ('general', ?)`, JSON.stringify(val));
   audit(req.auth.userId, 'settings.update', 'settings', null, 'Cập nhật cấu hình quán', { old, new: val });
   res.json(val);
