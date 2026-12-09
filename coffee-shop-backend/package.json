@@ -1,20 +1,22 @@
 {
   "name": "coffee-shop-backend",
   "version": "1.0.0",
-  "description": "Backend cho Coffee Shop Management System (API v1 theo coffee-shop-openapi.yaml)",
+  "description": "Backend cho Coffee Shop Management System (API v1 theo openapi.yaml)",
   "type": "module",
   "main": "src/server.js",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "start": "node src/server.js",
+    "start": "node scripts/start.js",
     "stop": "node scripts/stop.js",
     "dev": "node --watch src/server.js",
     "seed": "node src/db/seed.js",
     "reset": "node src/db/seed.js --reset",
     "backup": "node scripts/backup.js",
-    "owner:reset": "node scripts/reset-owner.js",
+    "owner:reset": "node scripts/reset-owner-default.js",
+    "owner:reset-default": "node scripts/reset-owner-default.js",
+    "owner:recover": "node scripts/reset-owner.js",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {

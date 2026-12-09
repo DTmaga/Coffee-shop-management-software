@@ -38,7 +38,7 @@ export function createApp() {
   app.use((err, req, res, _next) => {
     let e = err;
     if (err?.type === 'entity.parse.failed') e = new AppError(422, 'VALIDATION_ERROR', 'Body JSON không hợp lệ');
-    else if (err?.code?.startsWith?.('SQLITE_CONSTRAINT')) e = new AppError(409, 'CONFLICT', 'Dữ liệu xung đột ràng buộc', { db: err.message });
+    else if (err?.code?.startsWith?.('SQLITE_CONSTRAINT')) e = new AppError(409, 'CONFLICT', 'Dữ liệu xung đột ràng buộc');
     else if (!(err instanceof AppError)) {
       console.error(err);
       e = new AppError(500, 'INTERNAL_ERROR', 'Lỗi máy chủ');

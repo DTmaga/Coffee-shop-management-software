@@ -17,7 +17,10 @@ export const id = z.coerce.number().int().positive();
 export const money = z.number().int().min(0);
 export const qty = z.number().int().min(0);
 export const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Định dạng YYYY-MM-DD')
-  .refine((s) => !Number.isNaN(Date.parse(s + 'T00:00:00Z')), 'Ngày không hợp lệ');
+  .refine((s) => {
+    const parsed = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === s;
+  }, 'Ngày không hợp lệ');
 export const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Định dạng YYYY-MM');
 export const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Định dạng HH:MM');
 export const datetime = z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'Thời gian ISO 8601 không hợp lệ');

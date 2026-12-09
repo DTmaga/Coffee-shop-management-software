@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import { randomInt } from 'node:crypto';
 import { insert, one, run } from '../db/index.js';
 import { config } from '../config.js';
 import { audit } from '../lib/audit.js';
@@ -13,12 +14,19 @@ import { userOut } from '../services/users.js';
 export const hashPassword = (p) => bcrypt.hashSync(p, 10);
 export const tempPassword = () => {
   const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
-  let s = ''; for (let i = 0; i < 8; i++) s += abc[Math.floor(Math.random() * abc.length)];
+  let s = ''; for (let i = 0; i < 8; i++) s += abc[randomInt(abc.length)];
   return s;
 };
 
 // SSE ticket dùng một lần, sống 30 giây (giữ trong bộ nhớ)
 export const sseTickets = new Map();
+const loginAttempts = new Map();
+const LOGIN_WINDOW_MS = 15 * 60_000;
+const LOGIN_MAX_ATTEMPTS = 30;
+const pruneSseTickets = () => {
+  const currentTime = now().getTime();
+  for (const [ticket, data] of sseTickets) if (data.expires <= currentTime) sseTickets.delete(ticket);
+};
 
 const r = Router();
 
@@ -37,13 +45,29 @@ function sessionOut(s, req) {
 }
 
 r.post('/auth/login', h((req, res) => {
+  // Rate-limit par IP: défense supplémentaire sans modifier le verrouillage par compte.
+  const ip = req.ip;
+  const currentTime = Date.now();
+  const attempts = loginAttempts.get(ip) || [];
+  const recentAttempts = attempts.filter((at) => at > currentTime - LOGIN_WINDOW_MS);
   const b = parse(LoginSchema, req.body);
+  if (recentAttempts.length >= LOGIN_MAX_ATTEMPTS) {
+    loginAttempts.set(ip, recentAttempts);
+    const limitedUser = one(`SELECT * FROM users WHERE phone = ?`, b.phone);
+    if (!limitedUser || limitedUser.failed_attempts < config.maxFailedLogins - 1) {
+      throw new AppError(429, 'IP_RATE_LIMITED', 'Quá nhiều lần đăng nhập từ địa chỉ IP này, vui lòng thử lại sau');
+    }
+  }
   const u = one(`SELECT * FROM users WHERE phone = ?`, b.phone);
-  if (!u) throw new AppError(401, 'INVALID_CREDENTIALS', 'Sai số điện thoại hoặc mật khẩu');
+  if (!u) {
+    throw new AppError(401, 'INVALID_CREDENTIALS', 'Sai số điện thoại hoặc mật khẩu');
+  }
   if (u.temp_locked_until && u.temp_locked_until > nowIso()) {
     throw new AppError(429, 'ACCOUNT_TEMP_LOCKED', 'Đăng nhập sai quá nhiều lần, thử lại sau', { locked_until: toLocalIso(u.temp_locked_until) });
   }
   if (!bcrypt.compareSync(b.password, u.password_hash)) {
+    if (recentAttempts.length < LOGIN_MAX_ATTEMPTS) recentAttempts.push(currentTime);
+    loginAttempts.set(ip, recentAttempts);
     const n = u.failed_attempts + 1;
     if (n >= config.maxFailedLogins) {
       const until = new Date(now().getTime() + config.tempLockMinutes * 60000).toISOString();
@@ -57,6 +81,7 @@ r.post('/auth/login', h((req, res) => {
   }
   if (u.status !== 'active') throw new AppError(403, 'ACCOUNT_LOCKED', 'Tài khoản đã bị khóa, liên hệ chủ quán');
   run(`UPDATE users SET failed_attempts = 0, temp_locked_until = NULL WHERE id = ?`, u.id);
+  loginAttempts.delete(ip);
 
   const roles = rolesOf(u.id);
   let position = null;
@@ -68,7 +93,9 @@ r.post('/auth/login', h((req, res) => {
       if (!staffRoles.includes(b.position)) throw E.forbidden(`Tài khoản không có vai trò ${b.position}`);
       position = b.position;
     } else {
-      const shift = one(`SELECT position FROM shifts WHERE user_id = ? AND date = ? ORDER BY start_time LIMIT 1`, u.id, today());
+      const active = one(`SELECT s.position FROM attendance a JOIN shifts s ON s.id = a.shift_id
+        WHERE a.user_id = ? AND a.date = ? AND a.check_in_at IS NOT NULL AND a.check_out_at IS NULL`, u.id, today());
+      const shift = active || one(`SELECT position FROM shifts WHERE user_id = ? AND date = ? ORDER BY start_time LIMIT 1`, u.id, today());
       if (shift && staffRoles.includes(shift.position)) position = shift.position;
       else if (staffRoles.length === 1) position = staffRoles[0];
       else throw E.validation('Hãy chọn vị trí làm việc hôm nay (position)', { allowed_positions: staffRoles });
@@ -102,7 +129,7 @@ r.get('/auth/me', authenticate, h((req, res) => {
 }));
 
 r.post('/auth/change-password', authenticate, h((req, res) => {
-  const b = parse(z.object({ current_password: z.string().min(1), new_password: z.string().min(8, 'Tối thiểu 8 ký tự') }), req.body);
+  const b = parse(z.object({ current_password: z.string().min(1), new_password: z.string().min(6, 'Tối thiểu 6 ký tự') }), req.body);
   const u = one(`SELECT * FROM users WHERE id = ?`, req.auth.userId);
   if (!bcrypt.compareSync(b.current_password, u.password_hash)) {
     throw new AppError(400, 'INVALID_CREDENTIALS', 'Mật khẩu hiện tại không đúng');
@@ -116,6 +143,7 @@ r.post('/auth/change-password', authenticate, h((req, res) => {
 }));
 
 r.post('/auth/sse-ticket', authenticate, h((req, res) => {
+  pruneSseTickets();
   const ticket = randomToken(24);
   const a = req.auth;
   sseTickets.set(ticket, {

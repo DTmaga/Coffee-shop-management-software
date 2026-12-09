@@ -26,7 +26,9 @@ const attendanceEvent = (userId, a) => emit('attendance.updated', { id: a.id, us
 // ============================== Shifts ==============================
 const ShiftInput = z.object({
   user_id: v.id, position: z.enum(['staff', 'barista']), date: v.date, start_time: v.hhmm, end_time: v.hhmm,
-}).refine((s) => s.end_time > s.start_time, { message: 'Giờ kết thúc phải sau giờ bắt đầu (không có ca qua nửa đêm)', path: ['end_time'] });
+}).refine((s) => ['06:00-10:00', '10:00-14:00', '14:00-18:00', '18:00-22:00'].includes(`${s.start_time}-${s.end_time}`), {
+  message: 'Ca làm phải theo khung 4 tiếng: 06–10, 10–14, 14–18 hoặc 18–22', path: ['start_time'],
+});
 
 function checkShift(s, exceptId = 0) {
   const u = one(`SELECT * FROM users WHERE id = ?`, s.user_id);
@@ -34,8 +36,8 @@ function checkShift(s, exceptId = 0) {
   if (u.status !== 'active') throw E.validation('Tài khoản nhân viên đang bị khóa');
   if (!rolesOf(u.id).includes(s.position)) throw E.validation(`Nhân viên không có vai trò ${s.position}`, { fields: { position: 'Không thuộc roles của nhân viên' } });
   closedGuard(s.date);
-  const overlap = one(`SELECT * FROM shifts WHERE user_id = ? AND date = ? AND id <> ? AND start_time < ? AND end_time > ?`,
-    s.user_id, s.date, exceptId, s.end_time, s.start_time);
+  const overlap = one(`SELECT * FROM shifts WHERE user_id = ? AND date = ? AND id <> ? AND start_time = ? AND end_time = ?`,
+    s.user_id, s.date, exceptId, s.start_time, s.end_time);
   if (overlap) throw E.conflict('SHIFT_OVERLAP', `Trùng ca ${overlap.start_time}–${overlap.end_time} cùng ngày`, { shift_id: overlap.id });
 }
 const getShift = (id) => { const s = one(`SELECT * FROM shifts WHERE id = ?`, id); if (!s) throw E.notFound('Ca làm'); return s; };
@@ -174,7 +176,7 @@ r.patch('/attendance/:id', ...owner, h((req, res) => {
     if (val && localDate(val) !== cur.date) throw E.validation(`${k} phải thuộc ngày ${cur.date} (không có ca qua nửa đêm)`);
   }
   if (ci && co && co <= ci) throw E.validation('Giờ check-out phải sau giờ check-in');
-  if (co && new Date(co) > now()) throw E.validation('Không bổ sung giờ ở tương lai');
+  if ((ci && new Date(ci) > now()) || (co && new Date(co) > now())) throw E.validation('Không bổ sung giờ ở tương lai');
   const shift = one(`SELECT * FROM shifts WHERE id = ?`, cur.shift_id);
   const before = attendanceCalc(cur, shift);
   tx(() => {

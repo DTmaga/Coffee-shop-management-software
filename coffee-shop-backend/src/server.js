@@ -17,11 +17,12 @@ const server = app.listen(config.port, () => {
   console.log('Coffee Shop backend started:');
   console.log(`  API (for integrations): http://localhost:${config.port}/api/v1`);
   console.log(`  Coffee Shop app:        http://localhost:${config.port}/`);
+  if (process.send) process.send({ type: 'started' });
 });
 server.on('error', (error) => {
   if (error.code === 'EADDRINUSE') {
-    console.log(`Coffee Shop backend is already running on port ${config.port}.`);
-    process.exit(0);
+    console.error(`Could not start Coffee Shop backend: port ${config.port} is already in use.`);
+    process.exit(1);
   }
   console.error('Could not start Coffee Shop backend:', error.message);
   process.exit(1);

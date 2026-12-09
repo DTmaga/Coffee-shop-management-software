@@ -1,10 +1,23 @@
-Coffee Shop Management - Demo
-Mở file index.html bằng trình duyệt (double-click), không cần cài gì.
-Owner: 0900000001 / owner123   |   Nhân viên: 0900000002 / staff123   |   Barista: 0900000003 / barista123
-Dữ liệu lưu trong localStorage của trình duyệt. Xóa dữ liệu trình duyệt để reset.
+Coffee Shop Management – Demo dùng Backend API
 
-Cấu trúc:
-- index.html : toàn bộ chữ và khung giao diện (kể cả các mẫu dòng <template>)
-- style.css  : chỉ màu sắc, padding, bố cục
-- app.js     : chỉ hoạt động (đăng nhập/đăng xuất, nhận order, pha chế, giao, yêu cầu nhập kho...)
-Đổi họ tên hiển thị: sửa fullName trong mảng USERS ở đầu app.js.
+Yêu cầu: Node.js 20 trở lên.
+
+1. Mở terminal tại thư mục gốc dự án.
+2. Chạy backend:
+   cd coffee-shop-backend
+   npm install
+   npm start
+3. Mở http://localhost:8080/ trong trình duyệt. Không mở index.html trực tiếp
+   bằng file:// vì ứng dụng cần gọi API tại http://localhost:8080/api/v1.
+
+Tài khoản demo:
+Owner: 0900000001 / owner123
+Nhân viên: 0900000002 / staff123
+Barista: 0900000003 / barista123
+Nhân viên hai vai trò: 0900000004 / both1234
+
+Backend tạo database mẫu lần đầu chạy. Để làm mới dữ liệu, dừng server và chạy
+"npm run reset" trong thư mục coffee-shop-backend.
+
+Frontend gồm index.html, style.css và app.js; xác thực và dữ liệu nghiệp vụ
+được phục vụ/đồng bộ qua Backend, không dùng localStorage làm nguồn dữ liệu.
